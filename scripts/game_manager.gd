@@ -5,6 +5,7 @@ signal time_changed(seconds_left: float)
 signal fuel_changed(current_fuel: float, max_fuel: float)
 signal school_delivered(school_idx: int, school_name: String, delivered_count: int, total_count: int, earned_coins: int)
 signal delivery_started()
+signal school_route_changed()
 signal mission_completed(stars: int, final_score: int, earned_coins: int)
 signal mission_failed(reason: String)
 signal coins_changed(new_coins: int)
@@ -12,6 +13,8 @@ signal season_changed(season: int)
 signal house_purchased()
 signal pothole_repaired(pothole_pos: Vector3)
 signal vehicle_upgraded(part_name: String, new_level: int)
+signal engine_damage_changed(damage: int)
+signal tool_inventory_changed()
 
 const BASE_FUEL_DISTANCE_METERS_PER_LITER: float = 8000.0 # Acuan GDD: 1 L per 8 km
 
@@ -30,14 +33,13 @@ var max_fuel: float = 40.0
 var current_fuel: float = 40.0
 # Skala 200 berarti 1 L per 40 m; rute 20 sekolah diperkirakan memakai sekitar 34,35 L.
 @export_range(1.0, 1000.0, 1.0) var fuel_distance_scale: float = 200.0
-var is_refueling: bool = false
-var fuel_price_per_liter: float = 2.0 # 2 Koin per Liter di SPBU Tenjo
-var fuel_buy_accumulator: float = 0.0
+var fuel_price_per_liter: int = 10
 
 # Kondisi Awal Pemain: Uang Rp 5.000 (5000 Koin) + Bensin 40L + Mobil Basic
 var coins: int = 5000
 var tax_rate: float = 0.11 # Potongan Pajak Kas Kerajaan Otomatis 11%
 var total_tax_paid: int = 0
+var engine_damage: int = 0
 
 var selected_driver_id: String = "fatur"
 var selected_vehicle_id: String = "van_standard"
@@ -121,26 +123,20 @@ var tools_catalog: Dictionary = {
 	"sekop": {
 		"name": "Sekop Taktis Kerajaan",
 		"price": 250,
-		"desc": "Alat pengeruk material jalan amblas untuk membuka jalan darurat."
+		"desc": "Sekop dapat digunakan kembali untuk menjinakkan semua ranjau. Klik ranjau untuk membuka tindakan."
 	},
 	"aspal": {
 		"name": "Ember Aspal Cepat Kering",
 		"price": 400,
-		"desc": "Aspal instan bermutu tinggi untuk menambal jalan berlubang secara permanen."
-	},
-	"kit_perbaikan": {
-		"name": "Kit Perbaikan Jalan Lengkap",
-		"price": 750,
-		"desc": "Paket perkakas komplit (sekop + aspal + dongkrak) untuk meratakan rintangan."
+		"desc": "Sekali pakai untuk menambal satu lubang selama 3 detik. Klik lubang untuk membuka tindakan."
 	}
 }
 var owned_tools: Dictionary = {
-	"sekop": false,
-	"aspal": false,
-	"kit_perbaikan": false
+	"sekop": 0,
+	"aspal": 0
 }
 
-# Database 5 Sekolah Tujuan Distribusi MBG (GDD Bab 4.2 & 12.2)
+# Data tujuan distribusi sekolah; jumlah dan lokasi bertambah tiap level.
 var schools_data: Array[Dictionary] = [
 	{
 		"id": 0,
@@ -181,6 +177,20 @@ var schools_data: Array[Dictionary] = [
 var current_school_idx: int = 0
 var schools_delivered_count: int = 0
 var total_schools: int = 5
+var school_route_order: Array[int] = []
+var current_level: int = 1
+var pending_reward_coins: int = 0
+var mission_reward_claimed: bool = false
+
+const BASE_SCHOOL_COUNT: int = 5
+const MAX_LEVEL: int = 16
+const BASE_SCHOOL_POSITIONS: Array[Vector3] = [
+	Vector3(30.0, 0.15, -24.0),
+	Vector3(56.0, 0.15, -24.0),
+	Vector3(30.0, 0.15, 20.0),
+	Vector3(56.0, 0.15, 20.0),
+	Vector3(44.0, 0.15, -2.0)
+]
 
 # Database Karakter Trio Driver Pengawal Raja Ari (GDD Bab 3 & 8.2)
 var driver_profiles: Dictionary = {
@@ -287,18 +297,15 @@ func _process(delta: float) -> void:
 			fail_mission("Waktu habis (05:00)! Bel sekolah telah berbunyi sebelum seluruh makanan terkirim.")
 			return
 
-		# Pengisian bahan bakar berbayar di SPBU
-		if is_refueling:
-			refuel(delta)
-
 func reset_game() -> void:
 	current_state = State.AT_SPPG
 	food_condition = 100.0
 	time_left = total_time
-	current_fuel = max_fuel
-	is_refueling = false
 	current_school_idx = 0
 	schools_delivered_count = 0
+	pending_reward_coins = 0
+	mission_reward_claimed = false
+	_configure_schools_for_level()
 	_randomize_school_route()
 
 	for i in range(schools_data.size()):
@@ -310,15 +317,69 @@ func reset_game() -> void:
 	coins_changed.emit(coins)
 	delivery_started.emit()
 
+func _configure_schools_for_level() -> void:
+	var school_count := mini(BASE_SCHOOL_COUNT + (current_level - 1) * 3, SCHOOL_NAME_POOL.size())
+	var locations := BASE_SCHOOL_POSITIONS.duplicate()
+	var x_positions: Array[float] = [18.0, 36.0, 54.0, 72.0, 0.0, -18.0, -36.0, -54.0, -72.0]
+	var z_positions: Array[float] = [-26.0, -10.0, 6.0, 22.0, 38.0, -42.0, 42.0]
+
+	for z in z_positions:
+		for x in x_positions:
+			if locations.size() >= school_count:
+				break
+			var candidate := Vector3(x, 0.15, z)
+			var overlaps_existing := false
+			for location in locations:
+				if candidate.distance_to(location) < 12.0:
+					overlaps_existing = true
+					break
+			if not overlaps_existing:
+				locations.append(candidate)
+
+	schools_data.clear()
+	for i in range(school_count):
+		schools_data.append({
+			"id": i,
+			"name": "",
+			"short_name": "",
+			"pos": locations[i],
+			"delivered": false
+		})
+
 func _randomize_school_route() -> void:
 	var available_names := SCHOOL_NAME_POOL.duplicate()
 	available_names.shuffle()
 	total_schools = schools_data.size()
+	school_route_order.clear()
 
 	for i in range(total_schools):
 		var school_name: String = available_names[i]
 		schools_data[i]["name"] = school_name
 		schools_data[i]["short_name"] = _get_short_school_name(school_name)
+		school_route_order.append(i)
+	school_route_order.shuffle()
+	school_route_changed.emit()
+
+func claim_mission_reward() -> bool:
+	if current_state != State.FINISHED or pending_reward_coins <= 0 or mission_reward_claimed:
+		return false
+
+	mission_reward_claimed = true
+	coins += pending_reward_coins
+	coins_changed.emit(coins)
+	return true
+
+func advance_to_next_level() -> bool:
+	if current_state != State.FINISHED or not mission_reward_claimed or current_level >= MAX_LEVEL:
+		return false
+
+	current_level += 1
+	reset_game()
+	return true
+
+func start_new_campaign() -> void:
+	current_level = 1
+	reset_game()
 
 func _get_short_school_name(school_name: String) -> String:
 	var short_name := school_name
@@ -379,11 +440,21 @@ func buy_vehicle(vehicle_id: String) -> bool:
 func upgrade_vehicle_part(part_name: String) -> bool:
 	if not vehicle_upgrades.has(part_name):
 		return false
+	var cost = upgrade_costs.get(part_name, 300)
+	if part_name == "engine" and engine_damage > 0:
+		if coins < cost:
+			return false
+		coins -= cost
+		engine_damage -= 1
+		coins_changed.emit(coins)
+		engine_damage_changed.emit(engine_damage)
+		vehicle_upgraded.emit(part_name, vehicle_upgrades[part_name])
+		return true
+
 	var cur_lvl = vehicle_upgrades[part_name]
 	if cur_lvl >= 3:
 		return false # Sudah maksimal
 
-	var cost = upgrade_costs.get(part_name, 300)
 	if coins >= cost:
 		coins -= cost
 		vehicle_upgrades[part_name] += 1
@@ -396,18 +467,31 @@ func upgrade_vehicle_part(part_name: String) -> bool:
 func buy_tool(tool_id: String) -> bool:
 	if not tools_catalog.has(tool_id):
 		return false
-	if owned_tools.get(tool_id, false):
-		return true
 	var price = tools_catalog[tool_id]["price"]
 	if coins >= price:
 		coins -= price
-		owned_tools[tool_id] = true
+		owned_tools[tool_id] = int(owned_tools.get(tool_id, 0)) + 1
 		coins_changed.emit(coins)
+		tool_inventory_changed.emit()
 		return true
 	return false
 
-func has_any_repair_tool() -> bool:
-	return owned_tools.get("sekop", false) or owned_tools.get("aspal", false) or owned_tools.get("kit_perbaikan", false)
+func consume_tool(tool_id: String) -> bool:
+	var quantity: int = int(owned_tools.get(tool_id, 0))
+	if not tools_catalog.has(tool_id) or quantity <= 0:
+		return false
+	owned_tools[tool_id] = quantity - 1
+	tool_inventory_changed.emit()
+	return true
+
+func damage_engine() -> void:
+	if engine_damage >= 3:
+		return
+	engine_damage += 1
+	engine_damage_changed.emit(engine_damage)
+
+func get_engine_speed_multiplier() -> float:
+	return 1.0 - float(engine_damage) * 0.2
 
 # Sistem Real Estate (Beli Rumah)
 func buy_house() -> bool:
@@ -426,33 +510,43 @@ func start_delivery() -> void:
 		current_state = State.DELIVERING
 		food_condition = 100.0
 		time_left = total_time
-		current_fuel = max_fuel
 		current_school_idx = 0
 		schools_delivered_count = 0
 		food_changed.emit(food_condition)
 		time_changed.emit(time_left)
 		fuel_changed.emit(current_fuel, max_fuel)
 		delivery_started.emit()
-		print("[KingAri] Titah Raja Dimulai! Ransum dimuat di SPPG. Menuju Sekolah 1/5.")
+		print("[KingAri] Titah Raja Dimulai! Ransum dimuat di SPPG. Menuju Sekolah 1/%d." % total_schools)
 
 func get_active_target_pos() -> Vector3:
 	if current_state == State.AT_SPPG:
 		return Vector3(-50.0, 0.15, -2.0) # SPPG
-	if current_school_idx < schools_data.size():
-		return schools_data[current_school_idx]["pos"]
+	var school_idx := get_active_school_index()
+	if school_idx >= 0:
+		return schools_data[school_idx]["pos"]
 	return Vector3.ZERO
 
 func get_active_target_name() -> String:
 	if current_state == State.AT_SPPG:
 		return "SPPG (Ambil Ransum)"
-	if current_school_idx < schools_data.size():
-		return "%s (%d/%d)" % [schools_data[current_school_idx]["name"], current_school_idx + 1, total_schools]
+	var school_idx := get_active_school_index()
+	if school_idx >= 0:
+		return "%s (%d/%d)" % [schools_data[school_idx]["name"], current_school_idx + 1, total_schools]
 	return "Selesai"
+
+func get_active_school_index() -> int:
+	if current_school_idx < 0 or current_school_idx >= school_route_order.size():
+		return -1
+	return school_route_order[current_school_idx]
+
+func get_school_route_position(school_idx: int) -> int:
+	return school_route_order.find(school_idx) + 1
 
 func get_school_route_text() -> String:
 	var route: Array[String] = []
-	for i in range(schools_data.size()):
-		route.append("%d. %s" % [i + 1, schools_data[i]["name"]])
+	for route_idx in range(school_route_order.size()):
+		var school_idx := school_route_order[route_idx]
+		route.append("%d. %s" % [route_idx + 1, schools_data[school_idx]["name"]])
 	return "\n".join(route)
 
 # Konsumsi bahan bakar oleh mobil saat melaju
@@ -464,32 +558,25 @@ func consume_fuel(amount: float) -> void:
 	if current_fuel <= 0.0:
 		fail_mission("Kendaraan kehabisan bahan bakar di tengah jalan! Kunjungi SPBU untuk isi bensin.")
 
-# Pengisian bahan bakar berbayar di SPBU (2 koin per liter)
-func refuel(delta: float) -> void:
-	if current_fuel >= max_fuel:
-		return
-	if coins <= 0:
-		is_refueling = false
-		return
+# Setiap interaksi membeli paling banyak satu liter bensin.
+func purchase_fuel() -> float:
+	var available_space: float = maxf(max_fuel - current_fuel, 0.0)
+	if available_space <= 0.0 or coins <= 0:
+		return 0.0
 
-	var liters_to_add = 18.0 * delta
-	var space = max_fuel - current_fuel
-	liters_to_add = min(liters_to_add, space)
+	var liters_to_buy: float = minf(
+		1.0,
+		minf(available_space, float(coins) / fuel_price_per_liter)
+	)
+	var cost: int = roundi(liters_to_buy * fuel_price_per_liter)
+	if cost <= 0 or cost > coins:
+		return 0.0
 
-	fuel_buy_accumulator += liters_to_add * fuel_price_per_liter
-	if fuel_buy_accumulator >= 1.0:
-		var coins_to_deduct = int(fuel_buy_accumulator)
-		if coins >= coins_to_deduct:
-			coins -= coins_to_deduct
-			fuel_buy_accumulator -= coins_to_deduct
-			coins_changed.emit(coins)
-			current_fuel = min(max_fuel, current_fuel + liters_to_add)
-			fuel_changed.emit(current_fuel, max_fuel)
-		else:
-			is_refueling = false
-
-func set_refueling(active: bool) -> void:
-	is_refueling = active
+	coins -= cost
+	current_fuel += liters_to_buy
+	coins_changed.emit(coins)
+	fuel_changed.emit(current_fuel, max_fuel)
+	return liters_to_buy
 
 # Pengiriman ke sekolah dengan POTONGAN PAJAK OTOMATIS 11%
 func deliver_to_school(school_idx: int) -> void:
@@ -498,7 +585,7 @@ func deliver_to_school(school_idx: int) -> void:
 	if school_idx < 0 or school_idx >= schools_data.size():
 		push_error("Indeks sekolah tidak valid: %d" % school_idx)
 		return
-	if school_idx != current_school_idx:
+	if school_idx != get_active_school_index():
 		return
 
 	schools_data[school_idx]["delivered"] = true
@@ -529,14 +616,20 @@ func finish_level_1() -> void:
 		stars = 3
 	elif food_condition >= 50.0:
 		stars = 2
-
 	var score = int(time_left * 20.0 + food_condition * 50.0 + schools_delivered_count * 200.0)
-	var final_bonus = stars * 10
-	coins += final_bonus
-	coins_changed.emit(coins)
+	pending_reward_coins = 20 + stars * 10
+	mission_reward_claimed = false
 
-	print("[KingAri] LEVEL 1 SELESAI! Bintang: ", stars, " | Kas Pengawal: ", coins)
-	mission_completed.emit(stars, score, 20 + final_bonus)
+	print("[KingAri] LEVEL %d SELESAI! Bintang: %d | Hadiah dapat diklaim: %d koin | Kas Pengawal: %d" % [
+		current_level,
+		stars,
+		pending_reward_coins,
+		coins
+	])
+	mission_completed.emit(stars, score, pending_reward_coins)
+
+func _notify_pothole_repaired(pothole_pos: Vector3) -> void:
+	pothole_repaired.emit(pothole_pos)
 
 func apply_impact(speed: float) -> void:
 	if current_state != State.DELIVERING:
@@ -560,8 +653,9 @@ func apply_impact(speed: float) -> void:
 		fail_mission("Makanan hancur dan rusak berantakan! Ransum tidak layak konsumsi.")
 
 func fail_mission(reason: String) -> void:
-	if current_state != State.DELIVERING:
+	if current_state != State.DELIVERING and current_state != State.AT_SPPG:
 		return
 	current_state = State.FAILED
 	print("[KingAri] MISI GAGAL: ", reason)
+	AudioManager.play_mission_failed_sound()
 	mission_failed.emit(reason)

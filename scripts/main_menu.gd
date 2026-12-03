@@ -33,17 +33,40 @@ var setting_modal: Panel
 
 func _ready() -> void:
 	GameManager.coins_changed.connect(_on_coins_changed)
+	GameManager.engine_damage_changed.connect(func(_damage: int): _refresh_modal_data())
 	_update_coin_display()
 	
 	_setup_driver_buttons()
 	_setup_dynamic_vehicles()
 	_setup_menu_extra_buttons()
+	_setup_map_mode_button()
 	_setup_menu_modals()
+	_prepare_ui_tree(self)
+	_connect_menu_button_sounds(self)
 	
 	if start_button:
 		start_button.pressed.connect(_on_start_pressed)
 		
 	_refresh_all_ui()
+	_refresh_modal_data()
+
+func _connect_menu_button_sounds(root: Node) -> void:
+	for child in root.get_children():
+		if child is Button:
+			var button := child as Button
+			if not button.button_down.is_connected(AudioManager.play_ui_click):
+				button.button_down.connect(AudioManager.play_ui_click)
+		_connect_menu_button_sounds(child)
+
+func _prepare_ui_tree(root: Node) -> void:
+	for child in root.get_children():
+		if child is Panel:
+			(child as Panel).clip_contents = true
+		if child is Label:
+			var label := child as Label
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			label.clip_text = true
+		_prepare_ui_tree(child)
 
 func _update_coin_display() -> void:
 	if coin_label:
@@ -194,6 +217,39 @@ func _setup_menu_extra_buttons() -> void:
 	btn_setting.pressed.connect(func(): _open_menu_modal(setting_modal))
 	menu_btn_container.add_child(btn_setting)
 
+func _setup_map_mode_button() -> void:
+	if not start_button:
+		return
+
+	start_button.offset_left = -300.0
+	start_button.offset_right = -10.0
+	start_button.add_theme_font_size_override("font_size", 16)
+
+	var section := get_node_or_null("StartSection") as Control
+	if not section:
+		return
+
+	var map_button := Button.new()
+	map_button.name = "MapModeButton"
+	map_button.text = "🗺️ JELAJAHI PETA 2D"
+	map_button.anchor_left = 0.5
+	map_button.anchor_top = 0.5
+	map_button.anchor_right = 0.5
+	map_button.anchor_bottom = 0.5
+	map_button.offset_left = 10.0
+	map_button.offset_top = -28.0
+	map_button.offset_right = 300.0
+	map_button.offset_bottom = 28.0
+	map_button.add_theme_font_size_override("font_size", 16)
+
+	var map_style := StyleBoxFlat.new()
+	map_style.bg_color = Color(0.04, 0.28, 0.42, 0.98)
+	map_style.border_color = Color(0.2, 0.78, 1.0, 1.0)
+	map_style.set_border_width_all(3)
+	map_button.add_theme_stylebox_override("normal", map_style)
+	map_button.pressed.connect(func(): get_tree().change_scene_to_file("res://map/scenes/MapGame.tscn"))
+	section.add_child(map_button)
+
 func _setup_menu_modals() -> void:
 	panduan_modal = _create_panduan_modal()
 	bengkel_modal = _create_bengkel_modal()
@@ -251,9 +307,10 @@ func _create_panduan_modal() -> Panel:
 • [E]: Masuk / Keluar Mobil (Beralih ke mode Pejalan Kaki)
 • [C] / [V]: Ganti Sudut Pandang Kamera (Tinjauan Awal / Dalam Mobil Full / Chase)
 • [H]: Bunyikan Klakson Resmi MBG
-• [F]: Menambal Jalan Berlubang (Syarat: Miliki Sekop / Aspal di Toko Perkakas)
+• Klik ranjau atau lubang untuk membuka panduan tindakan. Sekop dan Ember Aspal masing-masing hanya dapat digunakan satu kali.
 • [M]: Buka / Tutup Peta Besar Kota Tenjo
-• [B]: Isi Bensin di SPBU (2 Koin/L) atau Beli Rumah Pribadi (2.500 Koin)
+• Di SPBU, turun dari mobil dengan [E], dekati pompa, lalu tekan [ENTER] untuk membeli bensin (10 Koin/L).
+• Rumah pribadi dapat dibeli dari menu Properti seharga 2.500 Koin.
 • [R]: Mulai Ulang Misi dari Dapur Sentral SPPG
 
 🍱 ATURAN TITAH DISTRIBUSI:
@@ -269,8 +326,9 @@ func _create_panduan_modal() -> Panel:
 
 ⛽ BAHAN BAKAR & FASILITAS KOTA:
 • Kapasitas tangki kendaraan: 40 Liter.
-• Jika bensin menipis, kunjungi SPBU Tenjo di jalan lingkar selatan (2 Koin/Liter).
+• Jika bensin menipis, kunjungi Pom Bensin Tenjo dan beli bensin seharga 10 Koin/Liter.
 • Kunjungi Bengkel untuk upgrade Mesin, Turbo, Handling, dan Armor.
+• Jika kondisi mesin turun setelah melindas lubang, pulihkan melalui peningkatan mesin di Bengkel dengan biaya normal.
 • Beli Rumah Mewah Tenjo seharga 2.500 Koin sebagai simbol keberhasilan pengawal!
 • Season Malam: Lampu jalanan menyala, lampu sorot mobil aktif, dan Kuburan Keramat bercahaya gaib."""
 	scroll.add_child(content)
@@ -306,7 +364,7 @@ func _create_bengkel_modal() -> Panel:
 
 	var sub = Label.new()
 	sub.name = "BengkelSub"
-	sub.text = "Kas Pengawal: %d Koin | Tingkatkan Performa Kendaraan" % GameManager.coins
+	sub.text = "Kas Pengawal: %d Koin | Pulihkan mesin lewat peningkatan normal" % GameManager.coins
 	sub.set_position(Vector2(20, 40))
 	sub.set_size(Vector2(560, 20))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -316,9 +374,9 @@ func _create_bengkel_modal() -> Panel:
 
 	var parts = [
 		{"id": "engine", "name": "🚀 Mesin Utama", "desc": "Top Speed +10% / Level", "cost": 300, "y": 70},
-		{"id": "turbo", "name": "⚡ Modul Turbo", "desc": "Akselerasi +15% / Level", "cost": 350, "y": 140},
-		{"id": "handling", "name": "🧭 Kemudi & Rem", "desc": "Sensitivitas & Grip +15% / Level", "cost": 250, "y": 210},
-		{"id": "armor", "name": "🛡️ Pelindung Ransum", "desc": "Ketahanan Makanan +20% / Level", "cost": 400, "y": 280}
+		{"id": "turbo", "name": "⚡ Modul Turbo", "desc": "Akselerasi +15% / Level", "cost": 350, "y": 130},
+		{"id": "handling", "name": "🧭 Kemudi & Rem", "desc": "Sensitivitas & Grip +15% / Level", "cost": 250, "y": 190},
+		{"id": "armor", "name": "🛡️ Pelindung Ransum", "desc": "Ketahanan Makanan +20% / Level", "cost": 400, "y": 250}
 	]
 
 	for item in parts:
@@ -369,7 +427,7 @@ func _create_perkakas_modal() -> Panel:
 
 	var sub = Label.new()
 	sub.name = "PerkakasSub"
-	sub.text = "Kas Pengawal: %d Koin | Beli Alat untuk Menambal Jalan Rusak [F]" % GameManager.coins
+	sub.text = "Kas: %d Koin | Barang sekali pakai; klik ranjau atau lubang untuk menggunakannya" % GameManager.coins
 	sub.set_position(Vector2(20, 40))
 	sub.set_size(Vector2(540, 20))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -379,8 +437,7 @@ func _create_perkakas_modal() -> Panel:
 
 	var tools = [
 		{"id": "sekop", "y": 75},
-		{"id": "aspal", "y": 155},
-		{"id": "kit_perbaikan", "y": 235}
+		{"id": "aspal", "y": 165}
 	]
 
 	for t in tools:
@@ -458,7 +515,7 @@ func _create_setting_modal() -> Panel:
 	p.add_child(master_slider)
 
 	var sfx_lbl = Label.new()
-	sfx_lbl.text = "Volume efek suara kiriman: %d%%" % int(AudioManager.sfx_volume * 100)
+	sfx_lbl.text = "Volume efek suara: %d%%" % int(AudioManager.sfx_volume * 100)
 	sfx_lbl.set_position(Vector2(30, 106))
 	sfx_lbl.add_theme_font_size_override("font_size", 11)
 	p.add_child(sfx_lbl)
@@ -472,7 +529,7 @@ func _create_setting_modal() -> Panel:
 	sfx_slider.value = AudioManager.sfx_volume
 	sfx_slider.value_changed.connect(func(v):
 		AudioManager.set_sfx_volume(v)
-		sfx_lbl.text = "Volume efek suara kiriman: %d%%" % int(v * 100)
+		sfx_lbl.text = "Volume efek suara: %d%%" % int(v * 100)
 	)
 	p.add_child(sfx_slider)
 
@@ -570,7 +627,7 @@ func _refresh_modal_data() -> void:
 	if bengkel_modal:
 		var sub = bengkel_modal.get_node_or_null("BengkelSub") as Label
 		if sub:
-			sub.text = "Kas Pengawal: %d Koin | Tingkatkan Performa Kendaraan" % GameManager.coins
+			sub.text = "Kas Pengawal: %d Koin | Setiap tabrakan menurunkan kondisi mesin" % GameManager.coins
 
 		for part_id in GameManager.vehicle_upgrades.keys():
 			var lvl = GameManager.vehicle_upgrades[part_id]
@@ -580,9 +637,16 @@ func _refresh_modal_data() -> void:
 			
 			if lbl:
 				var part_name = "Mesin" if part_id == "engine" else ("Turbo" if part_id == "turbo" else ("Handling" if part_id == "handling" else "Armor"))
-				lbl.text = "%s (Level %d/3)\nEfek: +%d%% performa armada" % [part_name, lvl, lvl * 15]
+				if part_id == "engine":
+					lbl.text = "%s (Upgrade %d/3, kondisi %d/3)\nEfek: +%d%% kecepatan" % [part_name, lvl, 3 - GameManager.engine_damage, lvl * 10]
+				else:
+					lbl.text = "%s (Level %d/3)\nEfek: +%d%% performa armada" % [part_name, lvl, lvl * 15]
 			if btn:
-				if lvl >= 3:
+				if part_id == "engine" and GameManager.engine_damage > 0:
+					btn.disabled = GameManager.coins < cost
+					btn.text = "Pulihkan Mesin (%d Koin)" % cost
+					btn.modulate = Color(1.0, 0.85, 0.2) if GameManager.coins >= cost else Color(1.0, 0.4, 0.4)
+				elif lvl >= 3:
 					btn.text = "✓ MAKSIMAL"
 					btn.disabled = true
 					btn.modulate = Color(0.3, 1.0, 0.4)
@@ -595,25 +659,21 @@ func _refresh_modal_data() -> void:
 	if perkakas_modal:
 		var sub = perkakas_modal.get_node_or_null("PerkakasSub") as Label
 		if sub:
-			sub.text = "Kas Pengawal: %d Koin | Beli Alat untuk Menambal Jalan Rusak [F]" % GameManager.coins
+			sub.text = "Kas: %d Koin | Barang sekali pakai; klik ranjau atau lubang untuk menggunakannya"
 
 		for tool_id in GameManager.tools_catalog.keys():
 			var data = GameManager.tools_catalog[tool_id]
-			var is_owned = GameManager.owned_tools.get(tool_id, false)
+			var quantity: int = int(GameManager.owned_tools.get(tool_id, 0))
 			var lbl = perkakas_modal.get_node_or_null("LblTool_" + tool_id) as Label
 			var btn = perkakas_modal.get_node_or_null("BtnBuyTool_" + tool_id) as Button
 
 			if lbl:
-				lbl.text = "🛠️ %s (%d Koin)\n%s" % [data["name"], data["price"], data["desc"]]
+				var tool_icon: String = "🪓" if tool_id == "sekop" else "🪣"
+				lbl.text = "%s %s — %dx (%d Koin)\n%s" % [tool_icon, data["name"], quantity, data["price"], data["desc"]]
 			if btn:
-				if is_owned:
-					btn.text = "✓ SUDAH DIMILIKI"
-					btn.disabled = true
-					btn.modulate = Color(0.3, 1.0, 0.4)
-				else:
-					btn.disabled = false
-					btn.text = "Beli (%d Koin)" % data["price"]
-					btn.modulate = Color(1.0, 0.85, 0.2) if GameManager.coins >= data["price"] else Color(1.0, 0.4, 0.4)
+				btn.disabled = GameManager.coins < data["price"]
+				btn.text = "Beli 1x (%d Koin)" % data["price"]
+				btn.modulate = Color(1.0, 0.85, 0.2) if GameManager.coins >= data["price"] else Color(1.0, 0.4, 0.4)
 
 func _on_driver_selected(driver_id: String) -> void:
 	GameManager.select_driver(driver_id)

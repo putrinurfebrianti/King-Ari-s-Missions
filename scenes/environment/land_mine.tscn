@@ -1,0 +1,43 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/land_mine.gd" id="1_mine"]
+
+[sub_resource type="StandardMaterial3D" id="mat_mine"]
+albedo_color = Color(0.14, 0.16, 0.17, 1)
+metallic = 0.75
+roughness = 0.35
+
+[sub_resource type="StandardMaterial3D" id="mat_warning"]
+albedo_color = Color(0.95, 0.17, 0.08, 1)
+emission_enabled = true
+emission = Color(0.7, 0.04, 0.01, 1)
+
+[sub_resource type="CylinderMesh" id="mesh_mine"]
+material = SubResource("mat_mine")
+top_radius = 0.52
+bottom_radius = 0.58
+height = 0.24
+
+[sub_resource type="SphereMesh" id="mesh_cap"]
+material = SubResource("mat_warning")
+radius = 0.19
+height = 0.28
+
+[sub_resource type="CylinderShape3D" id="shape_mine"]
+height = 1.0
+radius = 1.1
+
+[node name="LandMine" type="Area3D"]
+script = ExtResource("1_mine")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.5, 0)
+shape = SubResource("shape_mine")
+
+[node name="MineBody" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.15, 0)
+mesh = SubResource("mesh_mine")
+
+[node name="WarningCap" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.3, 0)
+mesh = SubResource("mesh_cap")

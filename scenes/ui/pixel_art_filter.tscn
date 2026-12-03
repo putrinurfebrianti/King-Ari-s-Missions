@@ -11,8 +11,8 @@ void fragment() {
 	vec2 resolution = 1.0 / SCREEN_PIXEL_SIZE;
 	vec2 pixel_count = max(floor(resolution / pixel_scale), vec2(1.0));
 	vec2 pixel_uv = (floor(SCREEN_UV * pixel_count) + vec2(0.5)) / pixel_count;
-	vec4 source_color = textureLod(screen_texture, pixel_uv, 0.0);
-	COLOR = vec4(floor(source_color.rgb * color_steps) / color_steps, source_color.a);
+	vec4 sampled_color = texture(screen_texture, pixel_uv);
+	COLOR = vec4(floor(sampled_color.rgb * color_steps) / color_steps, sampled_color.a);
 }"
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_pixel_art"]

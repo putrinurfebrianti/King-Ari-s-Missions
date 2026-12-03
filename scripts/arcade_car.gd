@@ -8,7 +8,7 @@ enum ControlMode {
 const AUDIO_STREAM_PATHS := {
 	"brake": "res://assets/audio/brake.mp3",
 	"collision": "res://assets/audio/collision.mp3",
-	"engine_driving": "res://assets/audio/engine_driving.mp3",
+	"engine_driving": "res://assets/audio/suara_driver_jalan.mp3",
 	"engine_start": "res://assets/audio/engine_start.mp3",
 	"mission_complete": "res://assets/audio/mission_complete.mp3",
 	"reward": "res://assets/audio/reward.mp3",
@@ -17,9 +17,9 @@ const AUDIO_STREAM_PATHS := {
 @export var control_mode: ControlMode = ControlMode.SCREEN_DIRECT
 
 @export_group("Kecepatan & Akselerasi")
-@export var max_speed: float = 12.0 # Kecepatan maksimum dasar (m/s)
+@export var max_speed: float = 13.5 # Kecepatan maksimum dasar (m/s)
 @export var max_effective_speed: float = 20.0 # Batas kecepatan setelah bonus (m/s)
-@export var acceleration: float = 7.0 # Akselerasi dasar (m/s^2)
+@export var acceleration: float = 10.5 # Akselerasi dasar (m/s^2)
 @export var brake_force: float = 48.0
 @export var reverse_max_speed: float = 9.5
 @export var reverse_acceleration: float = 12.0
@@ -32,8 +32,8 @@ const AUDIO_STREAM_PATHS := {
 
 @export_group("Kemudi Presisi (Arcade Steering)")
 @export var turn_speed: float = 3.5          # Kecepatan rotasi arah input (Screen Direct)
-@export var classic_turn_speed: float = 3.0  # Kecepatan putar di mode klasik
-@export var steer_sensitivity: float = 1.0
+@export var classic_turn_speed: float = 4.0  # Kecepatan putar di mode klasik
+@export var steer_sensitivity: float = 1.25
 
 var current_speed: float = 0.0
 var current_steer_val: float = 0.0
@@ -56,6 +56,9 @@ var vehicle_audio: Dictionary = {}
 var was_braking: bool = false
 var mission_complete_sound_pending: bool = false
 var _last_fuel_position: Vector3
+var _base_max_speed: float
+var _base_acceleration: float
+var _base_turn_speed: float
 
 var bump_offset_y: float = 0.0
 var bump_pitch: float = 0.0
@@ -66,6 +69,10 @@ func _ready() -> void:
 	add_to_group("player")
 	add_to_group("player_car")
 	_last_fuel_position = global_position
+	_base_max_speed = max_speed
+	_base_acceleration = acceleration
+	_base_turn_speed = turn_speed
+	GameManager.vehicle_upgraded.connect(_on_vehicle_upgraded)
 	_setup_vehicle_audio()
 	
 	# Konfigurasi penempelan lantai yang tenang dan bebas getar (Anti-Jitter)
@@ -83,21 +90,7 @@ func _ready() -> void:
 	if gm and gm.has_method("get_active_driver") and gm.has_method("get_active_vehicle"):
 		var drv = gm.get_active_driver()
 		var veh = gm.get_active_vehicle()
-		var drv_spd: float = drv.get("speed_mult", 1.0)
-		var drv_acc: float = drv.get("accel_mult", 1.0)
-		var drv_steer: float = drv.get("steer_mult", 1.0)
-		var veh_spd: float = veh.get("speed_mult", 1.0)
-		var veh_acc: float = veh.get("accel_mult", 1.0)
-		
-		# Terapkan bonus dari Bengkel Upgrade Kendaraan
-		var engine_bonus = 1.0 + (gm.vehicle_upgrades.get("engine", 0) * 0.10)
-		var turbo_bonus = 1.0 + (gm.vehicle_upgrades.get("turbo", 0) * 0.15)
-		var handling_bonus = 1.0 + (gm.vehicle_upgrades.get("handling", 0) * 0.15)
-
-		max_speed *= (drv_spd * veh_spd * engine_bonus)
-		acceleration *= (drv_acc * veh_acc * turbo_bonus)
-		turn_speed *= (drv_steer * handling_bonus)
-		max_speed = min(max_speed, max_effective_speed)
+		_apply_vehicle_upgrades()
 		print("[Car] Stats Aktif -> MaxSpeed: %.1f | Accel: %.1f | Steer: %.2f | Driver: %s | Mobil: %s" % [
 			max_speed, acceleration, turn_speed, drv.get("name", "Driver"), veh.get("name", "Mobil")
 		])
@@ -138,6 +131,22 @@ func _ready() -> void:
 		if driver_sprite:
 			driver_sprite.visible = false
 
+func _apply_vehicle_upgrades() -> void:
+	var gm = get_node_or_null("/root/GameManager")
+	if not gm:
+		return
+	var driver: Dictionary = gm.get_active_driver()
+	var vehicle: Dictionary = gm.get_active_vehicle()
+	var engine_bonus: float = 1.0 + float(gm.vehicle_upgrades.get("engine", 0)) * 0.1
+	var turbo_bonus: float = 1.0 + float(gm.vehicle_upgrades.get("turbo", 0)) * 0.15
+	var handling_bonus: float = 1.0 + float(gm.vehicle_upgrades.get("handling", 0)) * 0.15
+	max_speed = minf(_base_max_speed * driver.get("speed_mult", 1.0) * vehicle.get("speed_mult", 1.0) * engine_bonus, max_effective_speed)
+	acceleration = _base_acceleration * driver.get("accel_mult", 1.0) * vehicle.get("accel_mult", 1.0) * turbo_bonus
+	turn_speed = _base_turn_speed * driver.get("steer_mult", 1.0) * handling_bonus
+
+func _on_vehicle_upgraded(_part_name: String, _new_level: int) -> void:
+	_apply_vehicle_upgrades()
+
 func set_controlling(active: bool) -> void:
 	var was_controlling := is_player_controlling
 	is_player_controlling = active
@@ -145,7 +154,7 @@ func set_controlling(active: bool) -> void:
 		current_speed = 0.0
 		current_steer_val = 0.0
 		velocity = Vector3.ZERO
-		_stop_engine_audio()
+		_update_vehicle_audio()
 	elif not was_controlling:
 		play_engine_start_sound()
 
@@ -212,14 +221,9 @@ func _play_pending_mission_complete_sound() -> void:
 		mission_complete_sound_pending = false
 		_play_vehicle_sound("mission_complete")
 
-func _stop_engine_audio() -> void:
-	var engine_player := _get_audio_player("engine_driving")
-	if engine_player and engine_player.playing:
-		engine_player.stop()
-
 func _update_vehicle_audio() -> void:
 	var engine_player := _get_audio_player("engine_driving")
-	var should_play_engine: bool = is_player_controlling and abs(current_speed) > 0.5
+	var should_play_engine: bool = GameManager.current_state == GameManager.State.DELIVERING
 	if engine_player:
 		if should_play_engine and not engine_player.playing:
 			engine_player.play()
@@ -267,7 +271,7 @@ func _spawn_horn_bubble() -> void:
 
 	var tween = create_tween()
 	tween.tween_property(bubble, "position:y", 3.4, 0.8)
-	tween.parallel().tween_property(bubble, "scale", Vector2(1.2, 1.2), 0.3)
+	tween.parallel().tween_property(bubble, "scale", Vector3(1.2, 1.2, 1.2), 0.3)
 	tween.parallel().tween_property(bubble, "modulate:a", 0.0, 0.8)
 	tween.tween_callback(bubble.queue_free)
 
@@ -303,8 +307,11 @@ func _physics_process(delta: float) -> void:
 
 	# Deteksi Permukaan Jalan (Aspal vs Rumput)
 	is_offroad_active = not _is_on_pavement(global_position)
-	var top_speed = grass_max_speed if is_offroad_active else max_speed
+	var top_speed: float = (grass_max_speed if is_offroad_active else max_speed) * GameManager.get_engine_speed_multiplier()
 	var eff_friction = grass_friction if is_offroad_active else road_friction
+	var reverse_speed_limit: float = minf(reverse_max_speed, top_speed * 0.6)
+	current_speed = move_toward(current_speed, top_speed, acceleration * delta) if current_speed > top_speed else current_speed
+	current_speed = move_toward(current_speed, -reverse_speed_limit, acceleration * delta) if current_speed < -reverse_speed_limit else current_speed
 
 	var handbrake = Input.is_key_pressed(KEY_SPACE)
 	is_handbrake_active = handbrake
@@ -315,10 +322,12 @@ func _physics_process(delta: float) -> void:
 	var left = Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)
 	var right = Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)
 
+	var travel_direction := _get_requested_travel_direction(fwd, back, left, right)
 	if control_mode == ControlMode.SCREEN_DIRECT:
 		_process_screen_direct_driving(fwd, back, left, right, handbrake, top_speed, eff_friction, delta)
 	else:
 		_process_classic_steer_driving(fwd, back, left, right, handbrake, top_speed, eff_friction, delta)
+	_apply_traffic_light_speed_limit(travel_direction, top_speed, delta)
 
 	# Suspensi & Body Roll Halus
 	bump_offset_y = lerp(bump_offset_y, 0.0, 1.0 - exp(-12.0 * delta))
@@ -358,6 +367,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0 # NOL saat di lantai agar tidak ada osilasi getaran benturan
 		
 	move_and_slide()
+
 	var traveled_distance_m = global_position.distance_to(_last_fuel_position)
 	_last_fuel_position = global_position
 	if traveled_distance_m > 0.0:
@@ -467,7 +477,7 @@ func _process_classic_steer_driving(fwd: bool, back: bool, left: bool, right: bo
 		current_steer_val = 0.0
 
 	var speed_ratio = clamp(abs(current_speed) / max_speed, 0.0, 1.0)
-	var speed_factor = lerp(1.2, 0.52, speed_ratio)
+	var speed_factor = lerp(1.35, 0.8, speed_ratio)
 	if abs(current_speed) > 0.15:
 		var dir = 1.0 if current_speed >= 0.0 else -1.0
 		var effective_turn = current_steer_val * classic_turn_speed * steer_sensitivity * speed_factor
@@ -479,32 +489,55 @@ func _process_classic_steer_driving(fwd: bool, back: bool, left: bool, right: bo
 		wheel_fr.rotation.y = lerp_angle(wheel_fr.rotation.y, wheel_angle, 1.0 - exp(-20.0 * delta))
 
 func _is_on_pavement(pos: Vector3) -> bool:
-	var dist_center = Vector2(pos.x, pos.z).length()
-	if dist_center <= 24.8:
-		return true
-
-	var road_position = Vector2(pos.x, pos.z)
-	var ring_road_rects: Array[Rect2] = [
-		Rect2(-69.0, -4.5, 138.0, 9.0),
-		Rect2(-4.5, -35.0, 9.0, 70.0),
-		Rect2(-75.0, -21.75, 42.0, 7.5),
-		Rect2(-75.0, 24.25, 42.0, 7.5),
-		Rect2(-75.75, -19.0, 7.5, 48.0),
-		Rect2(-38.75, -19.0, 7.5, 48.0),
-		Rect2(-24.0, -27.5, 48.0, 7.0),
-		Rect2(-25.5, -49.0, 7.0, 26.0),
-		Rect2(18.5, -49.0, 7.0, 26.0),
-		Rect2(-18.0, -48.25, 36.0, 8.5),
-		Rect2(18.0, -25.75, 56.0, 7.5),
-		Rect2(18.0, 17.25, 56.0, 7.5),
-		Rect2(16.25, -26.0, 7.5, 52.0),
-		Rect2(40.25, -26.0, 7.5, 52.0),
-		Rect2(66.25, -26.0, 7.5, 52.0)
-	]
-	for road_rect in ring_road_rects:
-		if road_rect.has_point(road_position):
+	for surface in get_tree().get_nodes_in_group("drivable_surface"):
+		if not surface is Node3D:
+			continue
+		var bounds: Variant = surface.get_meta("drivable_surface_size", Vector3.ZERO)
+		if not bounds is Vector3:
+			continue
+		var local_position: Vector3 = surface.to_local(pos)
+		if (
+			absf(local_position.x) <= bounds.x * 0.5
+			and absf(local_position.z) <= bounds.z * 0.5
+		):
 			return true
 	return false
+
+func _get_requested_travel_direction(fwd: bool, back: bool, left: bool, right: bool) -> Vector3:
+	if control_mode == ControlMode.SCREEN_DIRECT:
+		var direction := Vector3(
+			(1.0 if right else 0.0) - (1.0 if left else 0.0),
+			0.0,
+			(1.0 if back else 0.0) - (1.0 if fwd else 0.0)
+		)
+		if direction.length_squared() > 0.01:
+			return direction.normalized()
+		if Vector2(velocity.x, velocity.z).length_squared() > 0.01:
+			return Vector3(velocity.x, 0.0, velocity.z).normalized()
+		return -transform.basis.z
+
+	if absf(current_speed) > 0.3:
+		return -transform.basis.z * signf(current_speed)
+	if fwd != back:
+		return -transform.basis.z if fwd else transform.basis.z
+	return -transform.basis.z
+
+func _apply_traffic_light_speed_limit(travel_direction: Vector3, road_speed_limit: float, delta: float) -> void:
+	if absf(current_speed) < 0.01:
+		return
+	var speed_limit := road_speed_limit
+	for signal_node in get_tree().get_nodes_in_group("traffic_signals"):
+		if not signal_node.has_method("get_approach_speed_limit"):
+			continue
+		speed_limit = minf(
+			speed_limit,
+			signal_node.get_approach_speed_limit(global_position, travel_direction, road_speed_limit, brake_force)
+		)
+
+	if absf(current_speed) > speed_limit:
+		var signed_speed_limit := signf(current_speed) * speed_limit
+		current_speed = move_toward(current_speed, signed_speed_limit, brake_force * delta)
+		is_braking_active = true
 
 func trigger_impact_vfx() -> void:
 	if impact_sparks:

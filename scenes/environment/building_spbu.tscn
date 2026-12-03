@@ -43,7 +43,7 @@ mesh = SubResource("mesh_canopy")
 
 [node name="SignBoard" type="Label3D" parent="CanopyRoof"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 4.55)
-text = "⛽ SPBU TENJO ISLAND"
+text = "⛽ POM BENSIN TENJO"
 font_size = 28
 outline_size = 6
 outline_color = Color(0, 0, 0, 1)

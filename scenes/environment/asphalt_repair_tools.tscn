@@ -1,0 +1,62 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/asphalt_repair_animation.gd" id="1_animation"]
+
+[sub_resource type="StandardMaterial3D" id="mat_bucket"]
+albedo_color = Color(0.85, 0.55, 0.12, 1)
+metallic = 0.15
+roughness = 0.55
+
+[sub_resource type="StandardMaterial3D" id="mat_tool"]
+albedo_color = Color(0.38, 0.24, 0.12, 1)
+roughness = 0.75
+
+[sub_resource type="StandardMaterial3D" id="mat_asphalt"]
+albedo_color = Color(0.1, 0.11, 0.12, 1)
+roughness = 0.95
+
+[sub_resource type="CylinderMesh" id="mesh_bucket"]
+material = SubResource("mat_bucket")
+top_radius = 0.32
+bottom_radius = 0.24
+height = 0.55
+
+[sub_resource type="CylinderMesh" id="mesh_asphalt"]
+material = SubResource("mat_asphalt")
+top_radius = 0.8
+bottom_radius = 0.8
+height = 0.1
+
+[node name="AsphaltRepairTools" type="Node3D"]
+script = ExtResource("1_animation")
+
+[node name="Bucket" type="Node3D" parent="."]
+position = Vector3(-1, 0.55, 0)
+
+[node name="BucketBody" type="MeshInstance3D" parent="Bucket"]
+mesh = SubResource("mesh_bucket")
+
+[node name="Handle" type="MeshInstance3D" parent="Bucket"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+mesh = SubResource("mesh_bucket")
+scale = Vector3(1.15, 0.08, 1.15)
+surface_material_override/0 = SubResource("mat_tool")
+
+[node name="Asphalt" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.15, 0)
+mesh = SubResource("mesh_asphalt")
+
+[node name="Tamper" type="Node3D" parent="."]
+position = Vector3(1, 0.65, 0)
+
+[node name="TamperHandle" type="MeshInstance3D" parent="Tamper"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
+mesh = SubResource("mesh_bucket")
+scale = Vector3(0.28, 1.3, 0.28)
+surface_material_override/0 = SubResource("mat_tool")
+
+[node name="TamperHead" type="MeshInstance3D" parent="Tamper"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, 0)
+mesh = SubResource("mesh_bucket")
+scale = Vector3(1.4, 0.12, 1.0)
+surface_material_override/0 = SubResource("mat_tool")

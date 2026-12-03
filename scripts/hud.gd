@@ -3,6 +3,8 @@ extends CanvasLayer
 # Top Center Card (Timer & Navigasi)
 @onready var timer_label: Label = get_node_or_null("TopCenterCard/TimerLabel")
 @onready var nav_guide: Label = get_node_or_null("TopCenterCard/NavGuide")
+var nav_route_text: String = "➔ Turun, ambil MBG di SPPG [ENTER], lalu kembali ke mobil [E]"
+var nav_timer_text: String = "WAKTU: 05:00"
 
 # Left Dashboard (Profil Pengawal Raja & Statistik Misi)
 @onready var left_dashboard: Panel = get_node_or_null("LeftDashboard")
@@ -16,12 +18,13 @@ extends CanvasLayer
 @onready var walk_toggle_btn: Button = get_node_or_null("LeftDashboard/WalkToggleButton")
 
 # Elemen Tambahan Dashboard
-var fuel_label: Label
-var fuel_bar: ProgressBar
+@onready var fuel_label: Label = get_node_or_null("LeftDashboard/FuelLabel")
+@onready var fuel_bar: ProgressBar = get_node_or_null("LeftDashboard/FuelBar")
 var schools_label: Label
 var coins_label: Label
 var season_btn: Button
 var map_toggle_btn: Button
+var tool_inventory_label: Label
 
 # Action Buttons
 var bengkel_btn: Button
@@ -49,6 +52,8 @@ var toast_tween: Tween
 @onready var modal_quote: Label = get_node_or_null("MissionModal/QuoteBox/QuoteLabel")
 @onready var restart_button: Button = get_node_or_null("MissionModal/ButtonContainer/RestartButton")
 @onready var menu_button: Button = get_node_or_null("MissionModal/ButtonContainer/MenuButton")
+@onready var claim_button: Button = get_node_or_null("MissionModal/ButtonContainer/ClaimButton")
+@onready var next_level_button: Button = get_node_or_null("MissionModal/ButtonContainer/NextLevelButton")
 
 # Dedicated Modals
 var panduan_modal: Panel
@@ -56,12 +61,16 @@ var bengkel_modal: Panel
 var perkakas_modal: Panel
 var properti_modal: Panel
 var setting_modal: Panel
+var road_hazard_modal: Panel
+var selected_hazard: Node
+var hazard_action_button: Button
 
 var player_car: CharacterBody3D
 var player_pedestrian: CharacterBody3D
 var mission_briefing: Panel
 var briefing_backdrop: ColorRect
 var interaction_prompt: Label
+var next_level_video_overlay: Control
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -79,6 +88,8 @@ func _ready() -> void:
 	GameManager.season_changed.connect(_on_season_changed)
 	GameManager.house_purchased.connect(_on_house_purchased)
 	GameManager.vehicle_upgraded.connect(_on_vehicle_upgraded)
+	GameManager.engine_damage_changed.connect(_on_engine_damage_changed)
+	GameManager.tool_inventory_changed.connect(_on_tool_inventory_changed)
 
 	player_car = get_tree().get_first_node_in_group("player") as CharacterBody3D
 	player_pedestrian = get_tree().get_first_node_in_group("pedestrian") as CharacterBody3D
@@ -88,6 +99,7 @@ func _ready() -> void:
 	_setup_extra_dashboard_ui()
 	_setup_prompt_ui()
 	_setup_modals()
+	_prepare_ui_tree(self)
 
 	if walk_toggle_btn:
 		walk_toggle_btn.pressed.connect(_on_walk_toggle_pressed)
@@ -101,11 +113,17 @@ func _ready() -> void:
 		restart_button.pressed.connect(_on_restart_pressed)
 	if menu_button:
 		menu_button.pressed.connect(_on_menu_pressed)
+	if claim_button:
+		claim_button.pressed.connect(_on_claim_pressed)
+	if next_level_button:
+		next_level_button.pressed.connect(_on_next_level_pressed)
 
 	if mission_modal:
 		mission_modal.visible = false
 	if toast_banner:
 		toast_banner.visible = false
+	if timer_label:
+		timer_label.visible = false
 
 	# Profil Driver aktif
 	var drv = GameManager.get_active_driver()
@@ -124,7 +142,7 @@ func _ready() -> void:
 	_on_fuel_changed(GameManager.current_fuel, GameManager.max_fuel)
 	_on_coins_changed(GameManager.coins)
 	if schools_label:
-		schools_label.text = "🏫 Target: %d / %d Sekolah Selesai" % [
+		schools_label.text = "🏫 Target: %d/%d Sekolah" % [
 			GameManager.schools_delivered_count,
 			GameManager.total_schools
 		]
@@ -133,8 +151,20 @@ func _ready() -> void:
 	_show_mission_briefing()
 
 	if nav_guide:
-		nav_guide.text = "➔ Turun, ambil MBG di SPPG [ENTER], lalu kembali ke mobil [E]"
-		nav_guide.add_theme_font_size_override("font_size", 18)
+		nav_guide.autowrap_mode = TextServer.AUTOWRAP_OFF
+		nav_guide.add_theme_font_size_override("font_size", 15)
+		nav_guide.add_theme_color_override("font_color", Color(1.0, 0.9, 0.25))
+		var guide_style := StyleBoxFlat.new()
+		guide_style.bg_color = Color(0.08, 0.36, 0.2, 0.98)
+		guide_style.border_color = Color(0.25, 0.75, 0.4, 1.0)
+		guide_style.set_border_width_all(1)
+		guide_style.set_corner_radius_all(6)
+		guide_style.content_margin_left = 10.0
+		guide_style.content_margin_right = 10.0
+		guide_style.content_margin_top = 3.0
+		guide_style.content_margin_bottom = 3.0
+		nav_guide.add_theme_stylebox_override("normal", guide_style)
+		_refresh_navigation_guide()
 
 	_on_time_changed(GameManager.time_left)
 	_on_season_changed(int(GameManager.current_season))
@@ -150,54 +180,64 @@ func _setup_extra_dashboard_ui() -> void:
 	if not left_dashboard:
 		return
 
-	left_dashboard.custom_minimum_size = Vector2(250, 485)
-	left_dashboard.size = Vector2(250, 485)
+	left_dashboard.custom_minimum_size = Vector2(250, 480)
+	left_dashboard.size = Vector2(250, 480)
 
-	# 1. Indikator Bahan Bakar (GDD Bab 5.4 & 10.2: 40 Liter)
-	fuel_label = Label.new()
-	fuel_label.text = "⛽ Bensin: %.1f / %.1f L" % [GameManager.current_fuel, GameManager.max_fuel]
-	fuel_label.set_position(Vector2(14, 116))
-	fuel_label.add_theme_font_size_override("font_size", 14)
-	fuel_label.add_theme_color_override("font_color", Color(0.3, 1.0, 1.0))
-	left_dashboard.add_child(fuel_label)
+	if fuel_label:
+		fuel_label.position = Vector2(14, 114)
+		fuel_label.size = Vector2(222, 18)
+		fuel_label.visible = true
+		fuel_label.clip_text = false
+		fuel_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		fuel_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		fuel_label.add_theme_font_size_override("font_size", 12)
+	if fuel_bar:
+		fuel_bar.position = Vector2(14, 136)
+		fuel_bar.size = Vector2(222, 10)
+		fuel_bar.visible = true
+		fuel_bar.show_percentage = false
+		fuel_bar.add_theme_stylebox_override("background", _create_fuel_bar_style(Color(0.16, 0.19, 0.23, 1.0)))
+		fuel_bar.add_theme_stylebox_override("fill", _create_fuel_bar_style(Color(0.2, 0.85, 0.45, 1.0)))
 
-	fuel_bar = ProgressBar.new()
-	fuel_bar.max_value = GameManager.max_fuel
-	fuel_bar.value = GameManager.current_fuel
-	fuel_bar.show_percentage = false
-	fuel_bar.set_position(Vector2(14, 134))
-	fuel_bar.set_size(Vector2(222, 10))
-	left_dashboard.add_child(fuel_bar)
-
-	# 2. Indikator Kemajuan 5 Sekolah
+	# 2. Indikator Kemajuan Sekolah
 	schools_label = Label.new()
-	schools_label.text = "🏫 Target: %d / %d Sekolah Selesai" % [GameManager.schools_delivered_count, GameManager.total_schools]
+	schools_label.text = "🏫 Target: %d/%d Sekolah" % [GameManager.schools_delivered_count, GameManager.total_schools]
 	schools_label.set_position(Vector2(14, 150))
-	schools_label.add_theme_font_size_override("font_size", 14)
+	schools_label.add_theme_font_size_override("font_size", 12)
 	schools_label.add_theme_color_override("font_color", Color(1.0, 1.0, 0.2, 1))
 	left_dashboard.add_child(schools_label)
 
 	# 3. Koin Perak Kerajaan (+5 per sekolah, Pajak 11%)
 	coins_label = Label.new()
-	coins_label.text = "🪙 Kas: %d Koin (+4 bersih/sekolah)" % GameManager.coins
+	coins_label.text = "🪙 Kas: %d Koin" % GameManager.coins
 	coins_label.set_position(Vector2(14, 168))
-	coins_label.add_theme_font_size_override("font_size", 14)
+	coins_label.set_size(Vector2(222, 20))
+	coins_label.add_theme_font_size_override("font_size", 12)
 	coins_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1))
 	left_dashboard.add_child(coins_label)
 
+	tool_inventory_label = Label.new()
+	tool_inventory_label.name = "ToolInventoryLabel"
+	tool_inventory_label.set_position(Vector2(14, 190))
+	tool_inventory_label.set_size(Vector2(222, 38))
+	tool_inventory_label.add_theme_font_size_override("font_size", 10)
+	tool_inventory_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left_dashboard.add_child(tool_inventory_label)
+	_refresh_tool_inventory_label()
+
 	# Posisi slider & tombol naik-turun mobil
 	if steer_val_label:
-		steer_val_label.set_position(Vector2(14, 190))
+		steer_val_label.set_position(Vector2(14, 230))
 	if steer_slider:
-		steer_slider.set_position(Vector2(14, 210))
+		steer_slider.set_position(Vector2(14, 250))
 	if walk_toggle_btn:
-		walk_toggle_btn.set_position(Vector2(14, 252))
+		walk_toggle_btn.set_position(Vector2(14, 292))
 		walk_toggle_btn.set_size(Vector2(222, 38))
 
 	# 4. Tombol Season (Kemarau / Hujan / Malam)
 	season_btn = Button.new()
-	season_btn.text = "☀️ Musim: Kemarau (Klik Ubah)"
-	season_btn.set_position(Vector2(14, 300))
+	season_btn.text = "☀️ Musim: Kemarau"
+	season_btn.set_position(Vector2(14, 332))
 	season_btn.set_size(Vector2(222, 30))
 	season_btn.add_theme_font_size_override("font_size", 13)
 	season_btn.pressed.connect(_on_season_toggle_pressed)
@@ -206,7 +246,7 @@ func _setup_extra_dashboard_ui() -> void:
 	# 5. Grid Tombol Menu 2 Kolom x 3 Baris (Bengkel, Perkakas, Panduan, Rumah, Setting, Klakson)
 	var btn_grid = GridContainer.new()
 	btn_grid.columns = 2
-	btn_grid.set_position(Vector2(14, 308))
+	btn_grid.set_position(Vector2(14, 368))
 	btn_grid.set_size(Vector2(222, 105))
 	btn_grid.add_theme_constant_override("h_separation", 6)
 	btn_grid.add_theme_constant_override("v_separation", 6)
@@ -227,7 +267,7 @@ func _setup_extra_dashboard_ui() -> void:
 	btn_grid.add_child(perkakas_btn)
 
 	panduan_btn = Button.new()
-	panduan_btn.text = "📖 Panduan [F1]"
+	panduan_btn.text = "📖 Panduan"
 	panduan_btn.custom_minimum_size = Vector2(108, 30)
 	panduan_btn.add_theme_font_size_override("font_size", 11)
 	panduan_btn.pressed.connect(func(): _open_modal(panduan_modal))
@@ -241,14 +281,14 @@ func _setup_extra_dashboard_ui() -> void:
 	btn_grid.add_child(properti_btn)
 
 	setting_btn = Button.new()
-	setting_btn.text = "⚙️ Setting [ESC]"
+	setting_btn.text = "⚙️ Setting"
 	setting_btn.custom_minimum_size = Vector2(108, 30)
 	setting_btn.add_theme_font_size_override("font_size", 11)
 	setting_btn.pressed.connect(func(): _open_modal(setting_modal))
 	btn_grid.add_child(setting_btn)
 
 	klakson_btn = Button.new()
-	klakson_btn.text = "📢 Klakson [H]"
+	klakson_btn.text = "📢 Klakson"
 	klakson_btn.custom_minimum_size = Vector2(108, 30)
 	klakson_btn.add_theme_font_size_override("font_size", 11)
 	klakson_btn.pressed.connect(_on_honk_pressed)
@@ -257,7 +297,7 @@ func _setup_extra_dashboard_ui() -> void:
 	# 6. Tombol Ganti POV Kamera (Awal / Dalam Mobil / Chase)
 	pov_cam_btn = Button.new()
 	pov_cam_btn.text = "🎥 POV: Tinjauan Kota [C]"
-	pov_cam_btn.set_position(Vector2(14, 420))
+	pov_cam_btn.set_position(Vector2(14, 437))
 	pov_cam_btn.set_size(Vector2(222, 32))
 	pov_cam_btn.add_theme_font_size_override("font_size", 11)
 	pov_cam_btn.pressed.connect(_on_pov_cam_pressed)
@@ -266,11 +306,18 @@ func _setup_extra_dashboard_ui() -> void:
 	# 7. Tombol Buka Peta Penuh di bawah minimap
 	map_toggle_btn = Button.new()
 	map_toggle_btn.text = "🗺️ Buka Peta Besar [M]"
+	map_toggle_btn.focus_mode = Control.FOCUS_NONE
 	map_toggle_btn.set_position(Vector2(1040, 184))
 	map_toggle_btn.set_size(Vector2(220, 28))
 	map_toggle_btn.add_theme_font_size_override("font_size", 11)
 	map_toggle_btn.pressed.connect(_on_map_toggle_pressed)
 	add_child(map_toggle_btn)
+
+func _create_fuel_bar_style(color: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_corner_radius_all(4)
+	return style
 
 func _start_race_countdown() -> void:
 	var cd_panel = Panel.new()
@@ -293,7 +340,7 @@ func _start_race_countdown() -> void:
 	cd_panel.add_child(cd_title)
 
 	var cd_sub = Label.new()
-	cd_sub.text = "Distribusi MBG ke 5 Sekolah Dimulai Dalam:"
+	cd_sub.text = "Level %d • Distribusi MBG ke %d sekolah dimulai dalam:" % [GameManager.current_level, GameManager.total_schools]
 	cd_sub.set_position(Vector2(10, 42))
 	cd_sub.set_size(Vector2(500, 20))
 	cd_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -327,7 +374,7 @@ func _start_race_countdown() -> void:
 		num_label.text = "BERANGKAT! 🚀"
 		num_label.add_theme_font_size_override("font_size", 42)
 		num_label.add_theme_color_override("font_color", Color(0.2, 1.0, 0.5))
-		show_toast("🚀 TITAH RAJA DIMULAI! Kawal makanan ke 5 Sekolah sebelum waktu habis (05:00)!", 4.0)
+		show_toast("🚀 TITAH RAJA DIMULAI! Kawal makanan ke %d sekolah sebelum waktu habis (05:00)!" % GameManager.total_schools, 4.0)
 	)
 	t.tween_interval(0.8)
 	t.tween_property(cd_panel, "modulate:a", 0.0, 0.4)
@@ -359,12 +406,24 @@ func _setup_modals() -> void:
 	perkakas_modal = _build_perkakas_modal()
 	properti_modal = _build_properti_modal()
 	setting_modal = _build_setting_modal()
+	road_hazard_modal = _build_road_hazard_modal()
 
 	add_child(panduan_modal)
 	add_child(bengkel_modal)
 	add_child(perkakas_modal)
 	add_child(properti_modal)
 	add_child(setting_modal)
+	add_child(road_hazard_modal)
+
+func _prepare_ui_tree(root: Node) -> void:
+	for child in root.get_children():
+		if child is Panel:
+			(child as Panel).clip_contents = true
+		if child is Label:
+			var label := child as Label
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			label.clip_text = true
+		_prepare_ui_tree(child)
 
 func _open_modal(modal: Panel) -> void:
 	_close_all_modals()
@@ -378,13 +437,15 @@ func _close_all_modals() -> void:
 	if perkakas_modal: perkakas_modal.visible = false
 	if properti_modal: properti_modal.visible = false
 	if setting_modal: setting_modal.visible = false
+	if road_hazard_modal: road_hazard_modal.visible = false
 
 func _has_any_modal_open() -> bool:
 	return (panduan_modal and panduan_modal.visible) or \
 		   (bengkel_modal and bengkel_modal.visible) or \
 		   (perkakas_modal and perkakas_modal.visible) or \
 		   (properti_modal and properti_modal.visible) or \
-		   (setting_modal and setting_modal.visible)
+		   (setting_modal and setting_modal.visible) or \
+		   (road_hazard_modal and road_hazard_modal.visible)
 
 func _build_panduan_modal() -> Panel:
 	var p = Panel.new()
@@ -415,14 +476,16 @@ func _build_panduan_modal() -> Panel:
 	content.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_theme_font_size_override("font_size", 12)
 	content.text = """🎮 KONTROL LENGKAP:
-• [W][A][S][D] / Tombol Panah: Menyetir, akselerasi, mundur, dan belok
+• [W] / [↑]: Maju; [S] / [↓]: Rem lalu mundur; [A]/[D] atau [←]/[→]: Belok
 • [Spasi]: Rem Tangan
 • [E]: Masuk / Keluar Mobil (Beralih ke mode Pejalan Kaki)
 • [C] / [V]: Ganti Sudut Pandang Kamera (Tinjauan Awal / Dalam Mobil Full / Chase)
 • [H]: Bunyikan Klakson Resmi MBG (Mobil NPC akan merespons!)
-• [F]: Menambal Jalan Berlubang (Syarat: Miliki Sekop / Aspal di Toko Perkakas)
+• Klik ranjau atau lubang untuk membuka panduan tindakan. Sekop dan Ember Aspal masing-masing hanya dapat digunakan satu kali.
 • [M]: Buka / Tutup Peta Besar Kota Tenjo Island
-• [B]: Isi Bensin di SPBU (2 Koin/L) atau Beli Rumah Pribadi (2.500 Koin)
+• Di SPBU, turun dari mobil dengan [E], dekati pompa, lalu tekan [ENTER] untuk membeli bensin (10 Koin/L).
+• Rumah pribadi dapat dibeli dari menu Properti seharga 2.500 Koin.
+• [TAB]: Ganti mode kendali mobil (mode layar langsung / simulator)
 • [ESC] / [O]: Buka Menu Pengaturan (Volume Audio, Sensitivitas, Mode Setir, Fullscreen)
 • [R]: Mulai Ulang Misi dari Awal
 
@@ -439,8 +502,9 @@ func _build_panduan_modal() -> Panel:
 
 ⛽ BAHAN BAKAR & FASILITAS KOTA:
 • Kapasitas tangki kendaraan: 40 Liter.
-• Jika bensin menipis, kunjungi SPBU Tenjo di jalan lingkar selatan (2 Koin/Liter).
+• Jika bensin menipis, kunjungi Pom Bensin Tenjo dan beli bensin seharga 10 Koin/Liter.
 • Kunjungi Bengkel untuk upgrade Mesin, Turbo, Handling, dan Armor.
+• Jika kondisi mesin turun setelah melindas lubang, pulihkan melalui peningkatan mesin di Bengkel dengan biaya normal.
 • Beli Rumah Mewah Tenjo seharga 2.500 Koin sebagai simbol keberhasilan pengawal!
 • Season Malam: Lampu jalanan menyala, lampu sorot mobil aktif, dan Kuburan Keramat bercahaya gaib."""
 	scroll.add_child(content)
@@ -453,6 +517,50 @@ func _build_panduan_modal() -> Panel:
 	p.add_child(close_btn)
 
 	return p
+
+func _build_road_hazard_modal() -> Panel:
+	var panel := Panel.new()
+	panel.name = "RoadHazardModal"
+	panel.visible = false
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.offset_left = -210
+	panel.offset_top = -105
+	panel.offset_right = 210
+	panel.offset_bottom = 105
+	panel.add_theme_stylebox_override("panel", _create_panel_style(Color(0.04, 0.08, 0.12, 0.98), Color(1.0, 0.72, 0.12, 1.0)))
+
+	var title := Label.new()
+	title.name = "HazardTitle"
+	title.set_position(Vector2(16, 14))
+	title.set_size(Vector2(388, 30))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 16)
+	panel.add_child(title)
+
+	var guide := Label.new()
+	guide.name = "HazardGuide"
+	guide.set_position(Vector2(20, 50))
+	guide.set_size(Vector2(380, 48))
+	guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	guide.add_theme_font_size_override("font_size", 12)
+	panel.add_child(guide)
+
+	var action_button := Button.new()
+	action_button.name = "HazardActionButton"
+	action_button.set_position(Vector2(30, 112))
+	action_button.set_size(Vector2(230, 34))
+	action_button.pressed.connect(_on_hazard_action_pressed)
+	panel.add_child(action_button)
+	hazard_action_button = action_button
+
+	var close_button := Button.new()
+	close_button.text = "Tutup"
+	close_button.set_position(Vector2(274, 112))
+	close_button.set_size(Vector2(106, 34))
+	close_button.pressed.connect(_close_road_hazard_modal)
+	panel.add_child(close_button)
+	return panel
 
 func _build_setting_modal() -> Panel:
 	var p = Panel.new()
@@ -502,7 +610,7 @@ func _build_setting_modal() -> Panel:
 	p.add_child(master_slider)
 
 	var sfx_lbl = Label.new()
-	sfx_lbl.text = "Volume efek suara kiriman: %d%%" % int(AudioManager.sfx_volume * 100)
+	sfx_lbl.text = "Volume efek suara: %d%%" % int(AudioManager.sfx_volume * 100)
 	sfx_lbl.set_position(Vector2(30, 102))
 	sfx_lbl.add_theme_font_size_override("font_size", 11)
 	p.add_child(sfx_lbl)
@@ -516,7 +624,7 @@ func _build_setting_modal() -> Panel:
 	sfx_slider.value = AudioManager.sfx_volume
 	sfx_slider.value_changed.connect(func(v):
 		AudioManager.set_sfx_volume(v)
-		sfx_lbl.text = "Volume efek suara kiriman: %d%%" % int(v * 100)
+		sfx_lbl.text = "Volume efek suara: %d%%" % int(v * 100)
 	)
 	p.add_child(sfx_slider)
 
@@ -638,9 +746,9 @@ func _build_bengkel_modal() -> Panel:
 
 	var parts = [
 		{"id": "engine", "name": "🚀 Mesin Utama", "desc": "Top Speed +10% / Level", "cost": 300, "y": 70},
-		{"id": "turbo", "name": "⚡ Modul Turbo", "desc": "Akselerasi +15% / Level", "cost": 350, "y": 140},
-		{"id": "handling", "name": "🧭 Kemudi & Rem", "desc": "Sensitivitas & Grip +15% / Level", "cost": 250, "y": 210},
-		{"id": "armor", "name": "🛡️ Pelindung Ransum", "desc": "Ketahanan Makanan +20% / Level", "cost": 400, "y": 280}
+		{"id": "turbo", "name": "⚡ Modul Turbo", "desc": "Akselerasi +15% / Level", "cost": 350, "y": 130},
+		{"id": "handling", "name": "🧭 Kemudi & Rem", "desc": "Sensitivitas & Grip +15% / Level", "cost": 250, "y": 190},
+		{"id": "armor", "name": "🛡️ Pelindung Ransum", "desc": "Ketahanan Makanan +20% / Level", "cost": 400, "y": 250}
 	]
 
 	for item in parts:
@@ -691,7 +799,7 @@ func _build_perkakas_modal() -> Panel:
 
 	var sub = Label.new()
 	sub.name = "PerkakasSub"
-	sub.text = "Kas Pengawal: %d Koin | Beli Alat untuk Menambal Jalan Rusak [F]" % GameManager.coins
+	sub.text = "Kas: %d Koin | Perkakas sekali pakai; klik ranjau atau lubang untuk melihat tindakan" % GameManager.coins
 	sub.set_position(Vector2(20, 40))
 	sub.set_size(Vector2(540, 20))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -701,8 +809,7 @@ func _build_perkakas_modal() -> Panel:
 
 	var tools = [
 		{"id": "sekop", "y": 75},
-		{"id": "aspal", "y": 155},
-		{"id": "kit_perbaikan", "y": 235}
+		{"id": "aspal", "y": 165}
 	]
 
 	for t in tools:
@@ -720,7 +827,7 @@ func _build_perkakas_modal() -> Panel:
 		buy_btn.set_size(Vector2(160, 34))
 		buy_btn.add_theme_font_size_override("font_size", 11)
 		var tool_id = t["id"]
-		buy_btn.pressed.connect(func(): _on_buy_tool_pressed(tool_id))
+		buy_btn.pressed.connect(func(): _on_tool_button_pressed(tool_id))
 		p.add_child(buy_btn)
 
 	var close_btn = Button.new()
@@ -795,7 +902,7 @@ func _refresh_modal_data() -> void:
 	if bengkel_modal:
 		var sub = bengkel_modal.get_node_or_null("BengkelSub") as Label
 		if sub:
-			sub.text = "Kas Pengawal: %d Koin | Tingkatkan Performa Kendaraan" % GameManager.coins
+			sub.text = "Kas: %d Koin | Tabrakan mengurangi kondisi mesin; pulihkan melalui upgrade" % GameManager.coins
 
 		for part_id in GameManager.vehicle_upgrades.keys():
 			var lvl = GameManager.vehicle_upgrades[part_id]
@@ -805,9 +912,16 @@ func _refresh_modal_data() -> void:
 
 			if lbl:
 				var part_name = "Mesin" if part_id == "engine" else ("Turbo" if part_id == "turbo" else ("Handling" if part_id == "handling" else "Armor"))
-				lbl.text = "%s (Level %d/3)\nEfek: +%d%% performa armada" % [part_name, lvl, lvl * 15]
+				if part_id == "engine":
+					lbl.text = "%s (Upgrade %d/3, kondisi %d/3)\nEfek: +%d%% kecepatan" % [part_name, lvl, 3 - GameManager.engine_damage, lvl * 10]
+				else:
+					lbl.text = "%s (Level %d/3)\nEfek: +%d%% performa armada" % [part_name, lvl, lvl * 15]
 			if btn:
-				if lvl >= 3:
+				if part_id == "engine" and GameManager.engine_damage > 0:
+					btn.disabled = GameManager.coins < cost
+					btn.text = "Pulihkan Mesin (%d Koin)" % cost
+					btn.modulate = Color(1.0, 0.85, 0.2) if GameManager.coins >= cost else Color(1.0, 0.4, 0.4)
+				elif lvl >= 3:
 					btn.text = "✓ MAKSIMAL"
 					btn.disabled = true
 					btn.modulate = Color(0.3, 1.0, 0.4)
@@ -820,25 +934,22 @@ func _refresh_modal_data() -> void:
 	if perkakas_modal:
 		var sub = perkakas_modal.get_node_or_null("PerkakasSub") as Label
 		if sub:
-			sub.text = "Kas Pengawal: %d Koin | Beli Alat untuk Menambal Jalan Rusak [F]" % GameManager.coins
+			sub.text = "Kas: %d Koin | Perkakas habis setelah satu kali penggunaan" % GameManager.coins
 
 		for tool_id in GameManager.tools_catalog.keys():
 			var data = GameManager.tools_catalog[tool_id]
-			var is_owned = GameManager.owned_tools.get(tool_id, false)
+			var quantity: int = int(GameManager.owned_tools.get(tool_id, 0))
 			var lbl = perkakas_modal.get_node_or_null("LblTool_" + tool_id) as Label
 			var btn = perkakas_modal.get_node_or_null("BtnBuyTool_" + tool_id) as Button
 
 			if lbl:
-				lbl.text = "🛠️ %s (%d Koin)\n%s" % [data["name"], data["price"], data["desc"]]
+				var tool_icon: String = "🪓" if tool_id == "sekop" else "🪣"
+				var item_desc: String = "Aspal" if tool_id == "aspal" else data["name"]
+				lbl.text = "%s %s — %dx (%d Koin)\n%s" % [tool_icon, item_desc, quantity, data["price"], data["desc"]]
 			if btn:
-				if is_owned:
-					btn.text = "✓ SUDAH DIMILIKI"
-					btn.disabled = true
-					btn.modulate = Color(0.3, 1.0, 0.4)
-				else:
-					btn.disabled = false
-					btn.text = "Beli (%d Koin)" % data["price"]
-					btn.modulate = Color(1.0, 0.85, 0.2) if GameManager.coins >= data["price"] else Color(1.0, 0.4, 0.4)
+				btn.disabled = GameManager.coins < data["price"]
+				btn.text = "Beli 1x (%d Koin)" % data["price"]
+				btn.modulate = Color(1.0, 0.85, 0.2) if GameManager.coins >= data["price"] else Color(1.0, 0.4, 0.4)
 
 	# Refresh Properti Rumah
 	if properti_modal:
@@ -851,7 +962,6 @@ func _refresh_modal_data() -> void:
 			else:
 				desc.text = "🏡 Vila Mewah Tenjo Island\nLokasi: Jalan Lingkar Selatan (Dekat SPBU)\nHarga: 2.500 Koin Perak\n\nHunian prestisius dengan halaman asri dan tiang bendera merah putih khusus pengawal kepercayaan istana."
 				desc.modulate = Color(1.0, 0.9, 0.4)
-
 		if btn:
 			if GameManager.owns_house:
 				btn.text = "✓ RUMAH SUDAH DIMILIKI"
@@ -861,6 +971,36 @@ func _refresh_modal_data() -> void:
 				btn.disabled = false
 				btn.text = "💰 Beli Rumah (2.500 Koin)"
 				btn.modulate = Color(1.0, 0.85, 0.2) if GameManager.coins >= 2500 else Color(1.0, 0.4, 0.4)
+
+func _on_tool_button_pressed(tool_id: String) -> void:
+	if GameManager.buy_tool(tool_id):
+		_refresh_modal_data()
+		_refresh_tool_inventory_label()
+		show_toast("Berhasil membeli %s 1x. Klik bahaya jalan untuk menggunakannya." % GameManager.tools_catalog[tool_id]["name"], 3.5)
+	else:
+		show_toast("Koin tidak cukup untuk membeli perkakas ini.", 3.0)
+
+func _on_engine_damage_changed(_damage: int) -> void:
+	_refresh_modal_data()
+
+func _use_nearest_road_tool() -> void:
+	var nearest_hazard: Node
+	var nearest_distance := 6.0
+	for node in get_tree().get_nodes_in_group("road_hazards"):
+		if not (node is Node3D) or not node.has_method("use_tool"):
+			continue
+		var hazard := node as Node3D
+		var actor: Node3D = player_pedestrian if player_pedestrian and player_pedestrian.is_active else player_car
+		if not actor:
+			return
+		var distance := actor.global_position.distance_to(hazard.global_position)
+		if distance < nearest_distance:
+			nearest_hazard = node
+			nearest_distance = distance
+	if nearest_hazard:
+		_show_road_hazard_modal(nearest_hazard)
+	else:
+		show_toast("Tidak ada ranjau atau lubang di dekat Anda.", 2.5)
 
 func _on_upgrade_part_pressed(part_id: String) -> void:
 	var success = GameManager.upgrade_vehicle_part(part_id)
@@ -873,10 +1013,83 @@ func _on_upgrade_part_pressed(part_id: String) -> void:
 func _on_buy_tool_pressed(tool_id: String) -> void:
 	var success = GameManager.buy_tool(tool_id)
 	if success:
-		show_toast("🛠️ Berhasil membeli %s! Siap menambal rintangan jalan [F]." % GameManager.tools_catalog[tool_id]["name"], 3.5)
+		show_toast("🛠️ %s 1x berhasil dibeli." % GameManager.tools_catalog[tool_id]["name"], 3.5)
+		_refresh_tool_inventory_label()
 		_refresh_modal_data()
 	else:
 		show_toast("💰 Koin kurang untuk membeli perkakas ini!", 3.0)
+
+func _on_tool_inventory_changed() -> void:
+	_refresh_tool_inventory_label()
+	_refresh_modal_data()
+
+func _refresh_tool_inventory_label() -> void:
+	if not tool_inventory_label:
+		return
+	tool_inventory_label.text = "🧰 Perkakas: 🪓 Sekop %dx  |  🪣 Aspal %dx" % [
+		int(GameManager.owned_tools.get("sekop", 0)),
+		int(GameManager.owned_tools.get("aspal", 0))
+	]
+
+func _show_road_hazard_modal(hazard: Node) -> void:
+	if not road_hazard_modal or not is_instance_valid(hazard):
+		return
+	selected_hazard = hazard
+	var is_mine: bool = hazard.is_in_group("land_mine")
+	var tool_id: String = "sekop" if is_mine else "aspal"
+	var tool_name: String = "Sekop Taktis" if is_mine else "Ember Aspal"
+	var icon: String = "🪓" if is_mine else "🪣"
+	var quantity: int = int(GameManager.owned_tools.get(tool_id, 0))
+	var title := road_hazard_modal.get_node("HazardTitle") as Label
+	var guide := road_hazard_modal.get_node("HazardGuide") as Label
+	title.text = "⚠ Ranjau terdeteksi" if is_mine else "⚠ Jalan berlubang"
+	if is_mine:
+		guide.text = "Gunakan Sekop Taktis untuk menjinakkan ranjau. Setelah dijinakkan, ranjau aman dilewati 1 kali."
+		hazard_action_button.text = "🪓 Jinakkan ranjau (%dx)" % quantity if quantity > 0 else "Beli Sekop Taktis"
+	else:
+		guide.text = "Aspal menambal lubang selama 3 detik. Benturan menurunkan kondisi mesin."
+		hazard_action_button.text = "%s Gunakan (%dx)" % [icon, quantity] if quantity > 0 else "Beli %s" % tool_name
+	hazard_action_button.set_meta("tool_id", tool_id)
+	road_hazard_modal.visible = true
+
+func _on_hazard_action_pressed() -> void:
+	if not is_instance_valid(selected_hazard):
+		_close_road_hazard_modal()
+		return
+	var tool_id: String = str(hazard_action_button.get_meta("tool_id", ""))
+	if int(GameManager.owned_tools.get(tool_id, 0)) <= 0:
+		_close_road_hazard_modal()
+		_open_modal(perkakas_modal)
+		show_toast("Beli %s di menu Perkakas untuk menyelesaikan masalah ini." % GameManager.tools_catalog[tool_id]["name"], 3.0)
+		return
+	if selected_hazard.has_method("use_tool") and bool(selected_hazard.call("use_tool", tool_id)):
+		_close_road_hazard_modal()
+	else:
+		show_toast("Perkakas tidak dapat digunakan pada bahaya ini.", 2.5)
+
+func _close_road_hazard_modal() -> void:
+	if road_hazard_modal:
+		road_hazard_modal.visible = false
+	selected_hazard = null
+
+func _try_open_hazard_popup(screen_position: Vector2) -> void:
+	if _has_any_modal_open():
+		return
+	var camera := get_viewport().get_camera_3d()
+	if not camera:
+		return
+	var ray_start := camera.project_ray_origin(screen_position)
+	var ray_end := ray_start + camera.project_ray_normal(screen_position) * 250.0
+	var query := PhysicsRayQueryParameters3D.create(ray_start, ray_end)
+	query.collide_with_areas = true
+	query.collision_mask = 16 | 32
+	var hit := get_viewport().get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var collider := hit.get("collider") as Node
+	if collider and collider.is_in_group("road_hazards"):
+		_show_road_hazard_modal(collider)
+		get_viewport().set_input_as_handled()
 
 func _on_buy_house_modal_pressed() -> void:
 	var success = GameManager.buy_house()
@@ -921,13 +1134,13 @@ func _on_season_toggle_pressed() -> void:
 func _on_season_changed(season_int: int) -> void:
 	if season_btn:
 		if season_int == GameManager.Season.HUJAN:
-			season_btn.text = "🌧️ Musim: Hujan (Klik Ubah)"
+			season_btn.text = "🌧️ Musim: Hujan"
 			show_toast("🌧️ Cuaca: Musim Hujan! Jalanan basah dan licin, rem lebih hati-hati.", 3.5)
 		elif season_int == GameManager.Season.MALAM:
-			season_btn.text = "🌙 Musim: Malam (Klik Ubah)"
+			season_btn.text = "🌙 Musim: Malam"
 			show_toast("🌙 Cuaca: Musim Malam! Lampu sorot mobil aktif, area Kuburan Keramat bercahaya gaib.", 3.5)
 		else:
-			season_btn.text = "☀️ Musim: Kemarau (Klik Ubah)"
+			season_btn.text = "☀️ Musim: Kemarau"
 			show_toast("☀️ Cuaca: Musim Kemarau! Jalanan kering dan cerah.", 3.0)
 
 func _process(_delta: float) -> void:
@@ -946,11 +1159,19 @@ func _create_interaction_prompt() -> void:
 	interaction_prompt.offset_bottom = -28.0
 	interaction_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	interaction_prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	interaction_prompt.add_theme_font_size_override("font_size", 22)
+	interaction_prompt.add_theme_font_size_override("font_size", 18)
+	interaction_prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	interaction_prompt.clip_text = true
 	interaction_prompt.add_theme_color_override("font_color", Color(1.0, 0.88, 0.25))
 	interaction_prompt.add_theme_color_override("font_shadow_color", Color(0.04, 0.04, 0.08, 1.0))
 	interaction_prompt.add_theme_constant_override("shadow_offset_x", 2)
 	interaction_prompt.add_theme_constant_override("shadow_offset_y", 2)
+	var prompt_style := StyleBoxFlat.new()
+	prompt_style.bg_color = Color(0.08, 0.36, 0.2, 0.96)
+	prompt_style.set_corner_radius_all(8)
+	prompt_style.content_margin_left = 12.0
+	prompt_style.content_margin_right = 12.0
+	interaction_prompt.add_theme_stylebox_override("normal", prompt_style)
 	interaction_prompt.visible = false
 	add_child(interaction_prompt)
 
@@ -966,7 +1187,18 @@ func _update_interaction_prompt() -> void:
 		return
 
 	for zone in get_tree().get_nodes_in_group("delivery_zone"):
-		if zone is Area3D and zone.can_interact(actor) and zone.overlaps_body(actor):
+		if not (zone is Area3D) or not zone.overlaps_body(actor):
+			continue
+		if zone.zone_type == zone.ZoneType.SPBU:
+			if not (player_pedestrian and player_pedestrian.is_active):
+				interaction_prompt.text = "Untuk membeli bensin, turun dari mobil [E]"
+			elif GameManager.current_fuel >= GameManager.max_fuel:
+				interaction_prompt.text = "Tangki penuh — bensin tidak perlu dibeli"
+			else:
+				interaction_prompt.text = "Tekan ENTER untuk beli 1 L bensin (10 Koin)"
+			interaction_prompt.visible = true
+			return
+		if zone.can_interact(actor):
 			if zone.zone_type == zone.ZoneType.SPPG:
 				interaction_prompt.text = "Tekan ENTER untuk ambil MBG"
 			else:
@@ -1068,16 +1300,14 @@ func _check_proximity_prompts() -> void:
 
 	var p_pos = active_body.global_position
 
-	# Cek kedekatan SPBU (Vector3(18.0, 0.15, 40.0))
-	var spbu_dist = p_pos.distance_to(Vector3(18.0, 0.15, 40.0))
+	# Cek kedekatan Pom Bensin Tenjo.
+	var spbu_dist = p_pos.distance_to(Vector3(16.0, 0.15, 10.0))
 	if spbu_dist <= 14.0:
 		prompt_panel.visible = true
 		if GameManager.current_fuel < GameManager.max_fuel:
-			prompt_label.text = "⛽ SPBU TENJO (2 Koin/L) | Tahan [B] untuk isi bensin!"
-			if Input.is_key_pressed(KEY_B):
-				GameManager.refuel(get_process_delta_time())
+			prompt_label.text = "⛽ POM BENSIN TENJO | Turun [E], tekan [ENTER] untuk beli 1 L (10 Koin)"
 		else:
-			prompt_label.text = "⛽ SPBU TENJO: Tangki bensin sudah PENUH (40.0 Liter)!"
+			prompt_label.text = "⛽ POM BENSIN TENJO: Tangki sudah penuh."
 		return
 
 	# Cek kedekatan Rumah Pribadi (Vector3(26.0, 0.15, 42.0))
@@ -1129,35 +1359,48 @@ func show_toast(msg: String, duration: float = 3.5) -> void:
 	toast_tween.tween_callback(func(): toast_banner.visible = false)
 
 func _on_delivery_started() -> void:
+	var school_idx := GameManager.get_active_school_index()
+	if school_idx < 0:
+		return
 	if driver_status:
-		driver_status.text = "● Mengantar Ransum (Sekolah 1/5)"
+		driver_status.text = "● Mengantar Ransum (Sekolah %d/%d)" % [GameManager.current_school_idx + 1, GameManager.total_schools]
 		driver_status.modulate = Color(0.25, 0.85, 1.0)
+	_set_navigation_route("➔ Rute: Menuju Sekolah %d/%d: %s" % [
+		GameManager.current_school_idx + 1,
+		GameManager.total_schools,
+		GameManager.schools_data[school_idx]["name"]
+	])
 	if nav_guide:
-		nav_guide.text = "➔ Rute: Menuju Sekolah 1/5: %s" % GameManager.schools_data[0]["name"]
+		nav_guide.add_theme_font_size_override("font_size", 15)
 
 func _on_school_delivered(_school_idx: int, school_name: String, delivered_count: int, total_count: int, earned_coins: int) -> void:
 	if player_car and player_car.has_method("play_reward_sound"):
 		player_car.play_reward_sound()
 	if schools_label:
-		schools_label.text = "🏫 Target: %d / %d Sekolah Selesai" % [delivered_count, total_count]
+		schools_label.text = "🏫 Target: %d/%d Sekolah" % [delivered_count, total_count]
 		schools_label.modulate = Color(0.3, 1.0, 0.5)
 	if coins_label:
-		coins_label.text = "🪙 Kas: %d Koin (+4 bersih/sekolah)" % GameManager.coins
+		coins_label.text = "🪙 Kas: %d Koin" % GameManager.coins
 
 	var gross_earned = 5
 	var tax_amount = 1
 	var net_earned = earned_coins
 
 	if delivered_count < total_count:
-		var next_name = GameManager.schools_data[GameManager.current_school_idx]["name"]
+		var next_school_idx := GameManager.get_active_school_index()
+		if next_school_idx < 0:
+			return
+		var next_name = GameManager.schools_data[next_school_idx]["name"]
+		_set_navigation_route("➔ Rute: Menuju Sekolah %d/%d: %s" % [GameManager.current_school_idx + 1, total_count, next_name])
 		if nav_guide:
-			nav_guide.text = "➔ Rute: Menuju Sekolah %d/%d: %s" % [GameManager.current_school_idx + 1, total_count, next_name]
+			nav_guide.add_theme_font_size_override("font_size", 15)
 		if driver_status:
 			driver_status.text = "● Mengantar ke Sekolah %d/%d" % [GameManager.current_school_idx + 1, total_count]
 		show_toast("🎉 %s Berhasil!\n💵 Upah: +%d | 👑 Pajak Istana (11%%): -%d | 🪙 Bersih: +%d Koin!\n➔ Lanjut ke %s" % [school_name, gross_earned, tax_amount, net_earned, next_name], 4.5)
 	else:
+		_set_navigation_route("🎉 SELURUH 5 SEKOLAH SELESAI!")
 		if nav_guide:
-			nav_guide.text = "🎉 SELURUH 5 SEKOLAH SELESAI!"
+			nav_guide.add_theme_font_size_override("font_size", 15)
 		show_toast("🏆 SELURUH 5 SEKOLAH SUKSES MENERIMA MBG!\n💵 Upah: +%d Koin | 👑 Pajak Kerajaan: -%d Koin | 🪙 Kas Bertambah: +%d Koin!" % [gross_earned, tax_amount, net_earned], 5.0)
 
 func _on_food_changed(val: float) -> void:
@@ -1174,43 +1417,72 @@ func _on_food_changed(val: float) -> void:
 		food_bar.value = val
 
 func _on_fuel_changed(cur_fuel: float, max_f: float) -> void:
+	var fuel_ratio: float = cur_fuel / max_f if max_f > 0.0 else 0.0
+	var status: String
+	var status_color: Color
+	if fuel_ratio >= 0.999:
+		status = "PENUH"
+		status_color = Color(0.25, 1.0, 0.55)
+	elif fuel_ratio >= 0.4:
+		status = "CUKUP"
+		status_color = Color(0.3, 0.9, 1.0)
+	elif fuel_ratio >= 0.2:
+		status = "RENDAH"
+		status_color = Color(1.0, 0.78, 0.2)
+	else:
+		status = "KRITIS"
+		status_color = Color(1.0, 0.3, 0.3)
+
 	if fuel_label:
-		fuel_label.text = "⛽ Bensin: %.1f / %.1f L" % [cur_fuel, max_f]
-		if cur_fuel < 10.0:
-			fuel_label.modulate = Color(1.0, 0.25, 0.25)
-		else:
-			fuel_label.modulate = Color(0.3, 0.85, 1.0)
+		fuel_label.text = "Bensin: %.1f / %.1f L  |  %s" % [cur_fuel, max_f, status]
+		fuel_label.add_theme_color_override("font_color", status_color)
+		fuel_label.visible = true
 	if fuel_bar:
 		fuel_bar.max_value = max_f
 		fuel_bar.value = cur_fuel
+		fuel_bar.visible = true
+		fuel_bar.add_theme_stylebox_override("fill", _create_fuel_bar_style(status_color))
 
 func _on_coins_changed(new_coins: int) -> void:
 	if coins_label:
-		coins_label.text = "🪙 Kas: %d Koin (+4 bersih/sekolah)" % new_coins
+		coins_label.text = "🪙 Kas: %d Koin" % new_coins
 	_refresh_modal_data()
 
 # Visual countdown dengan efek urgensi saat waktu < 60 detik
 func _on_time_changed(val: float) -> void:
-	var mins = int(val / 60.0)
-	var secs = int(val) % 60
+	var mins := int(val / 60.0)
+	var secs := int(val) % 60
+	nav_timer_text = "%s: %02d:%02d" % ["KRITIS" if val < 60.0 else "WAKTU", mins, secs]
+	_refresh_navigation_guide()
 	if timer_label:
-		if val < 60.0 and val > 0.0:
-			timer_label.text = "⚠️ KRITIS: %02d:%02d ⚠️" % [mins, secs]
-			timer_label.modulate = Color(1.0, 0.2, 0.2)
-			var pulse = 1.0 + 0.12 * sin(Time.get_ticks_msec() * 0.012)
-			timer_label.scale = Vector2(pulse, pulse)
-		else:
-			timer_label.text = "⏱️ Waktu: %02d:%02d" % [mins, secs]
-			timer_label.modulate = Color.WHITE
-			timer_label.scale = Vector2.ONE
+		timer_label.text = nav_timer_text
+
+func _set_navigation_route(route_text: String) -> void:
+	nav_route_text = route_text
+	_refresh_navigation_guide()
+
+func _refresh_navigation_guide() -> void:
+	if nav_guide:
+		nav_guide.text = "%s\n%s" % [nav_timer_text, nav_route_text]
+		nav_guide.visible = true
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_try_open_hazard_popup(event.position)
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if next_level_video_overlay:
+			if event.keycode == KEY_ESCAPE or event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
+				_finish_next_level_video()
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_R:
 			_on_restart_pressed()
 		elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
 			_interact_with_delivery_zone()
 			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F:
+			_use_nearest_road_tool()
 		elif event.keycode == KEY_F1 or event.keycode == KEY_P:
 			if panduan_modal and panduan_modal.visible:
 				_close_all_modals()
@@ -1236,7 +1508,7 @@ func _interact_with_delivery_zone() -> void:
 			zone.interact(actor)
 			return
 
-func _on_mission_completed(stars: int, score: int, earned_coins: int = 0) -> void:
+func _on_mission_completed(stars: int, score: int, _earned_coins: int = 0) -> void:
 	if player_car and player_car.has_method("play_mission_complete_sound"):
 		player_car.play_mission_complete_sound()
 	if driver_status:
@@ -1245,11 +1517,13 @@ func _on_mission_completed(stars: int, score: int, earned_coins: int = 0) -> voi
 
 	var drv = GameManager.get_active_driver()
 	var drv_name: String = drv.get("name", "Pengawal")
+	var school_count: int = GameManager.total_schools
+	var level_number: int = GameManager.current_level
 	var king_quote = ""
 	if stars == 3:
-		king_quote = "👑 Raja Ari: 'Luar biasa, Pengawal %s! Seluruh 5 sekolah menerima makanan dengan kualitas sempurna! Generasi Emas Tenjo Island bangga padamu!'" % drv_name
+		king_quote = "👑 Raja Ari: 'Luar biasa, Pengawal %s! Seluruh %d sekolah menerima makanan dengan kualitas sempurna! Generasi Emas Tenjo Island bangga padamu!'" % [drv_name, school_count]
 	elif stars == 2:
-		king_quote = "👑 Raja Ari: 'Kerja bagus, Pengawal %s. Seluruh anak sekolah telah menerima MBG tepat waktu sebelum bel berbunyi.'" % drv_name
+		king_quote = "👑 Raja Ari: 'Kerja bagus, Pengawal %s. Seluruh %d sekolah telah menerima MBG tepat waktu sebelum bel berbunyi.'" % [drv_name, school_count]
 	else:
 		king_quote = "👑 Raja Ari: 'Misi selesai, namun makanan agak terguncang di jalan berlubang. Terus tingkatkan kehati-hatianmu, Pengawal!'"
 
@@ -1259,11 +1533,118 @@ func _on_mission_completed(stars: int, score: int, earned_coins: int = 0) -> voi
 	if modal_stars:
 		modal_stars.text = "★".repeat(stars)
 	if modal_detail:
-		modal_detail.text = "5 Sekolah Selesai | Skor: %d | Total Kas: %d Koin | Pajak Disetor: %d Koin" % [score, GameManager.coins, GameManager.total_tax_paid]
+		modal_detail.add_theme_font_size_override("font_size", 13)
+		modal_detail.text = "Level %d | %d Sekolah | Skor: %d | Hadiah: %d Koin | Saldo: %d" % [
+			level_number,
+			school_count,
+			score,
+			GameManager.pending_reward_coins,
+			GameManager.coins
+		]
 	if modal_quote:
 		modal_quote.text = king_quote
+	if claim_button:
+		claim_button.visible = true
+		claim_button.disabled = GameManager.pending_reward_coins <= 0
+		claim_button.text = "🪙 Claim +%d" % GameManager.pending_reward_coins
+	if next_level_button:
+		next_level_button.visible = true
+		next_level_button.disabled = true
+		next_level_button.text = "Level Maksimum" if level_number >= GameManager.MAX_LEVEL else "Next Level ▶"
 	if mission_modal:
 		mission_modal.visible = true
+
+func _on_claim_pressed() -> void:
+	if not claim_button:
+		return
+	claim_button.disabled = true
+	if not GameManager.claim_mission_reward():
+		claim_button.disabled = false
+		push_error("Hadiah misi tidak dapat diklaim; status hadiah GameManager tidak valid.")
+		return
+
+	if next_level_button:
+		next_level_button.disabled = GameManager.current_level >= GameManager.MAX_LEVEL
+	_play_coin_claim_effect()
+	show_toast("Hadiah %d koin berhasil diklaim!" % GameManager.pending_reward_coins)
+
+func _play_coin_claim_effect() -> void:
+	var start_position := claim_button.get_global_rect().get_center() if claim_button else Vector2.ZERO
+	var target_position := coins_label.get_global_rect().get_center() if coins_label else start_position
+	for i in range(10):
+		var coin := Label.new()
+		coin.text = "🪙"
+		coin.add_theme_font_size_override("font_size", 22)
+		coin.position = start_position + Vector2(randf_range(-18.0, 18.0), randf_range(-8.0, 8.0))
+		add_child(coin)
+
+		var tween := create_tween()
+		tween.set_parallel(true)
+		tween.tween_property(coin, "position", target_position + Vector2(randf_range(-12.0, 12.0), randf_range(-8.0, 8.0)), 0.75).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tween.tween_property(coin, "scale", Vector2(0.45, 0.45), 0.75)
+		tween.chain().tween_callback(coin.queue_free)
+
+func _on_next_level_pressed() -> void:
+	if next_level_video_overlay:
+		return
+	if GameManager.current_state != GameManager.State.FINISHED or not GameManager.mission_reward_claimed or GameManager.current_level >= GameManager.MAX_LEVEL:
+		push_error("Level berikutnya tidak dapat dimulai; klaim hadiah dahulu atau level maksimum telah tercapai.")
+		return
+
+	var video_stream := load("res://assets/videos/misiselesai.ogv") as VideoStream
+	if not video_stream:
+		push_error("Video transisi level tidak dapat dimuat: res://assets/videos/misiselesai.ogv")
+		return
+
+	if mission_modal:
+		mission_modal.visible = false
+
+	var overlay := ColorRect.new()
+	overlay.name = "NextLevelVideoOverlay"
+	overlay.color = Color.BLACK
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(overlay)
+	next_level_video_overlay = overlay
+
+	var video_player := VideoStreamPlayer.new()
+	video_player.name = "NextLevelVideo"
+	video_player.stream = video_stream
+	video_player.expand = true
+	video_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	video_player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	video_player.finished.connect(_finish_next_level_video)
+	overlay.add_child(video_player)
+
+	var skip_button := Button.new()
+	skip_button.text = "Lewati Video (Esc)"
+	skip_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	skip_button.offset_left = -204.0
+	skip_button.offset_top = 24.0
+	skip_button.offset_right = -24.0
+	skip_button.offset_bottom = 72.0
+	skip_button.pressed.connect(_finish_next_level_video)
+	overlay.add_child(skip_button)
+
+	get_tree().paused = true
+	video_player.play()
+
+func _finish_next_level_video() -> void:
+	if not next_level_video_overlay:
+		return
+	next_level_video_overlay.queue_free()
+	next_level_video_overlay = null
+	get_tree().paused = false
+
+	if not GameManager.advance_to_next_level():
+		push_error("GameManager gagal memajukan level setelah video transisi.")
+		if mission_modal:
+			mission_modal.visible = true
+		if next_level_button:
+			next_level_button.disabled = GameManager.current_level >= GameManager.MAX_LEVEL
+		return
+	get_tree().reload_current_scene()
 
 func _on_mission_failed(reason: String) -> void:
 	if driver_status:
@@ -1278,6 +1659,10 @@ func _on_mission_failed(reason: String) -> void:
 		modal_detail.text = reason
 	if modal_quote:
 		modal_quote.text = "👑 Raja Ari: 'Anak-anak sekolah tidak menerima ransum gizi hari ini. Ulangi misi dari SPPG dan lakukan yang terbaik!'"
+	if claim_button:
+		claim_button.visible = false
+	if next_level_button:
+		next_level_button.visible = false
 	if mission_modal:
 		mission_modal.visible = true
 

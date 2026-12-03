@@ -89,16 +89,20 @@ func _init() -> void:
 	assert(gm.current_state == gm.State.DELIVERING, "State should be DELIVERING after SPPG pickup")
 	print("[PASS] SPPG Pickup succeeded, State: DELIVERING, Target: %s" % gm.get_active_target_name())
 
-	# Test deliver to School 1
-	var s1 = root_node.get_node_or_null("School_1")
+	# Deliver in the randomized order selected for this mission.
+	var first_school_idx: int = gm.get_active_school_index()
+	var s1 = root_node.get_node_or_null("School_%d" % (first_school_idx + 1))
+	assert(s1 != null, "First randomized school zone must exist")
 	s1.interact(car)
 	assert(gm.schools_delivered_count == 1, "Delivered count should be 1")
 	assert(gm.current_school_idx == 1, "Current school idx should advance to 1")
 	print("[PASS] School 1 delivery succeeded, Next target: %s" % gm.get_active_target_name())
 
-	# Test deliver remaining schools 2..5
-	for s_idx in range(2, 6):
-		var s_node = root_node.get_node_or_null("School_%d" % s_idx)
+	# Test deliver remaining schools in the randomized route.
+	while gm.current_state == gm.State.DELIVERING:
+		var school_idx: int = gm.get_active_school_index()
+		var s_node = root_node.get_node_or_null("School_%d" % (school_idx + 1))
+		assert(s_node != null, "Randomized school zone must exist")
 		s_node.interact(car)
 	assert(gm.schools_delivered_count == 5, "All 5 schools should be delivered")
 	assert(gm.current_state == gm.State.FINISHED, "Game state should be FINISHED after 5 deliveries")
@@ -109,11 +113,16 @@ func _init() -> void:
 	gm.start_delivery()
 	gm.consume_fuel(5.0)
 	assert(gm.current_fuel == 35.0, "Fuel should reduce to 35.0")
-	gm.set_refueling(true)
-	gm.refuel(1.0)
+	var coins_before_fuel_purchase: int = gm.coins
+	var fuel_purchased: float = gm.purchase_fuel()
+	assert(fuel_purchased == 1.0, "One SPBU interaction should sell exactly one liter")
+	assert(
+		gm.coins == coins_before_fuel_purchase - 10,
+		"One liter from the SPBU should cost exactly 10 coins"
+	)
+	assert(gm.purchase_fuel() == 1.0, "The player should be able to buy another liter")
 	assert(gm.current_fuel > 35.0, "Fuel should increase during refuel")
-	gm.set_refueling(false)
-	print("[PASS] Fuel consumption and refueling verified")
+	print("[PASS] Fuel consumption and purchase verified")
 
 	# Test Season System
 	gm.set_season(gm.Season.KEMARAU)
@@ -131,4 +140,3 @@ func _init() -> void:
 	print("ALL VERIFICATIONS PASSED 100%! READY FOR PLAY!")
 	print("==================================================")
 	quit(0)
-

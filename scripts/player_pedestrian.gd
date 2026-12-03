@@ -104,19 +104,17 @@ var is_zen_pixel_character: bool = false
 
 func _ready() -> void:
 	add_to_group("pedestrian")
-	floor_snap_length = 0.45
-	floor_max_angle = deg_to_rad(50.0)
-	
+
 	visible = false
 	is_active = false
-	
-	# Matikan tabrakan dan proses fisika saat di dalam mobil agar tidak menyebabkan mobil bergetar
+
+	# Matikan tabrakan dan proses fisika saat di dalam mobil
 	if collision_shape:
 		collision_shape.disabled = true
 	set_physics_process(false)
-	
+
 	_load_pedestrian_texture()
-	
+
 	if not car_target:
 		car_target = get_tree().get_first_node_in_group("player") as CharacterBody3D
 	if not camera_node:
@@ -142,14 +140,13 @@ func _load_pedestrian_texture() -> void:
 		return
 
 	if driver_id == "fatur":
-		is_fatur_pixel_character = true
 		_load_directional_pixel_character(
 			"res://assets/textures/characters/driver_fatur_pixel_views.png",
 			FATUR_DIRECTION_FRAMES
 		)
 		return
 
-	if driver_id == "zen":
+	if GameManager.selected_driver_id == "zen":
 		is_zen_pixel_character = true
 		_load_directional_pixel_character(
 			"res://assets/textures/characters/driver_zen_pixel_views.png",
@@ -176,8 +173,8 @@ func _load_directional_pixel_character(sheet_path: String, direction_frames: Dic
 		return
 
 	var sprite_frames := SpriteFrames.new()
-	sprite.pixel_size = 1.65 / 768.0
-	sprite_resting_y = 0.85
+	sprite.pixel_size = 0.0016
+	sprite_resting_y = 0.67
 	sprite.position.y = sprite_resting_y
 	for animation_name in direction_frames:
 		sprite_frames.add_animation(animation_name)
@@ -192,25 +189,40 @@ func _load_directional_pixel_character(sheet_path: String, direction_frames: Dic
 	sprite.animation = "walk_front"
 	sprite.stop()
 
+# ==============================================================================
+# INPUT: Tombol E
+# - Jika driver SEDANG DI DALAM MOBIL (is_active == false) → TURUN dari mobil
+# - Jika driver SEDANG DI LUAR MOBIL (is_active == true)  → NAIK ke dalam mobil
+# ==============================================================================
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_E:
-			toggle_character_mode()
+			_handle_e_key()
 			get_viewport().set_input_as_handled()
 
-func toggle_character_mode() -> void:
+func _handle_e_key() -> void:
 	if is_active:
-		# Tombol E hanya digunakan untuk masuk kembali ke mobil.
+		# Driver sedang di LUAR MOBIL → coba naik ke dalam mobil
 		if car_target and global_position.distance_to(car_target.global_position) <= enter_car_distance:
 			enter_car()
+		else:
+			# Terlalu jauh dari mobil, tampilkan toast informasi
+			var hud = get_node_or_null("/root/Main/HUD")
+			if hud and hud.has_method("show_toast"):
+				hud.show_toast("🚗 Dekati mobil MBG terlebih dahulu untuk naik!", 2.5)
 	else:
-		# Jika sedang di mobil, turun dari mobil
+		# Driver sedang DI DALAM MOBIL → turun dari mobil
 		if car_target:
 			var car_speed = 0.0
 			if "current_speed" in car_target:
 				car_speed = abs(car_target.current_speed)
 			if car_speed < 8.0:
 				exit_car()
+			else:
+				# Mobil masih melaju kencang
+				var hud = get_node_or_null("/root/Main/HUD")
+				if hud and hud.has_method("show_toast"):
+					hud.show_toast("⚠️ Pelankan mobil sebelum turun!", 2.0)
 
 func exit_car() -> void:
 	if not car_target or is_active:
@@ -224,54 +236,54 @@ func exit_car() -> void:
 
 	is_active = true
 	visible = true
-	
+
 	# Aktifkan kembali collider pejalan kaki
 	if collision_shape:
 		collision_shape.disabled = false
 	set_physics_process(true)
-	
+
 	# Spawn di sisi pintu pengemudi (aman di samping badan mobil)
 	var spawn_offset = -car_target.global_transform.basis.x * 2.5
 	global_position = car_target.global_position + spawn_offset
 	global_position.y = 0.25
 	velocity = Vector3.ZERO
-	
+
 	# Nonaktifkan kontrol mobil
 	if car_target.has_method("set_controlling"):
 		car_target.set_controlling(false)
-		
+
 	# Kamera mengikuti pengawal saat berjalan kaki
 	if camera_node and camera_node.has_method("set_target"):
 		camera_node.set_target(self, 16.0)
-		
+
 	mode_changed.emit(true)
 	print("[MBG] Pengawal turun dari mobil. Berjalan kaki aktif.")
 
 func enter_car(force_warp: bool = false) -> void:
 	if not car_target or not is_active:
 		return
-		
-	# Jika dipanggil via tombol HUD dari jarak agak jauh, izinkan masuk
+
+	# Periksa jarak ke mobil
 	if not force_warp and global_position.distance_to(car_target.global_position) > enter_car_distance:
 		return
-		
+
 	is_active = false
 	visible = false
 	velocity = Vector3.ZERO
-	
+
 	# Matikan collider agar tidak beradu dengan mobil
 	if collision_shape:
 		collision_shape.disabled = true
 	set_physics_process(false)
-	
+
 	# Aktifkan kembali kontrol mobil
 	if car_target.has_method("set_controlling"):
 		car_target.set_controlling(true)
-		
+
 	# Kamera kembalikan target ke mobil
 	if camera_node and camera_node.has_method("set_target"):
 		camera_node.set_target(car_target, 24.0)
-		
+
 	mode_changed.emit(false)
 	print("[MBG] Pengawal naik kembali ke mobil MBG.")
 
@@ -300,7 +312,7 @@ func _physics_process(delta: float) -> void:
 
 	var speed = sprint_speed if is_sprint else walk_speed
 
-	# Arah gerak selaras dengan layar (W = -Z / Atas, S = +Z / Bawah, A = -X / Kiri, D = +X / Kanan)
+	# Arah gerak selaras dengan layar
 	if move_input.length() > 0.01:
 		velocity.x = move_input.x * speed
 		velocity.z = move_input.y * speed
@@ -308,13 +320,11 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, speed * 12.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, speed * 12.0 * delta)
 
-	if is_on_floor():
-		velocity.y = 0.0
-	else:
-		velocity.y -= 24.0 * delta
+	velocity.y = -9.8 * delta if not is_on_floor() else 0.0
 	move_and_slide()
-	var actual_velocity := get_real_velocity()
-	var is_animating := Vector2(actual_velocity.x, actual_velocity.z).length() > 0.2
+	var is_animating = Vector2(velocity.x, velocity.z).length() > 0.2
+	if is_mahdi_pixel_character or is_fatur_pixel_character or is_zen_pixel_character:
+		is_animating = move_input.length() > 0.01
 	if is_animating:
 		if is_mahdi_pixel_character or is_fatur_pixel_character or is_zen_pixel_character:
 			_update_pixel_character_animation(move_input)
@@ -360,10 +370,16 @@ func _update_pixel_character_animation(move_input: Vector2) -> void:
 func _update_prompt_label() -> void:
 	if not prompt_label:
 		return
-		
+
+	if not is_active:
+		prompt_label.visible = false
+		return
+
 	if car_target and global_position.distance_to(car_target.global_position) <= enter_car_distance:
-		prompt_label.text = "🚗 [Tekan E]: Masuk Mobil"
+		prompt_label.text = "🚗 [E] Naik Mobil MBG"
 		prompt_label.modulate = Color(0.2, 0.95, 0.4, 1.0)
 		prompt_label.visible = true
 	else:
-		prompt_label.visible = false
+		prompt_label.text = "🚶 [E] Kembali ke Mobil (Dekati dulu)"
+		prompt_label.modulate = Color(1.0, 0.85, 0.2, 1.0)
+		prompt_label.visible = true

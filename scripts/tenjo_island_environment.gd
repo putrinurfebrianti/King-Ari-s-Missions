@@ -19,8 +19,9 @@ var mat_lake: StandardMaterial3D
 var mat_swamp: StandardMaterial3D
 var mat_asphalt: StandardMaterial3D
 var mat_marking: StandardMaterial3D
+var mat_road_line: StandardMaterial3D
+var mat_road_sidewalk: StandardMaterial3D
 var mat_crosswalk: StandardMaterial3D
-var mat_dirt_road: StandardMaterial3D
 var mat_brick_red: StandardMaterial3D
 var mat_brick_cream: StandardMaterial3D
 var mat_roof_terracotta: StandardMaterial3D
@@ -40,6 +41,8 @@ var mat_train: StandardMaterial3D
 var mat_station_facade: StandardMaterial3D
 var mat_curb_stone: StandardMaterial3D
 var mat_gold_trim: StandardMaterial3D
+const TRAFFIC_LIGHT_SCRIPT = preload("res://scripts/traffic_light_controller.gd")
+const DELIVERY_ZONE_SCRIPT = preload("res://scripts/delivery_zone.gd")
 
 func _ready() -> void:
 	_init_pixel_materials()
@@ -52,6 +55,9 @@ func _ready() -> void:
 	_build_region_4_eastern_housing_and_schools()
 	_build_region_5_southern_swamp_and_sawah()
 	_build_vegetation_and_props()
+	var game_manager := get_node_or_null("/root/GameManager")
+	if game_manager:
+		game_manager.school_route_changed.connect(_sync_school_destinations)
 
 # ------------------------------------------------------------------------------
 # 1. MATERIAL SETUP (3D PIXEL ART WITH NEAREST FILTERING)
@@ -67,10 +73,17 @@ func _init_pixel_materials() -> void:
 	mat_lake.metallic = 0.2
 	mat_swamp = _create_pixel_mat("pixel_swamp.png", 0.35, Vector2(6.0, 6.0))
 	mat_swamp.metallic = 0.1
-	mat_asphalt = _create_pixel_mat("pixel_road_asphalt.png", 0.82, Vector2(6.0, 6.0))
+	mat_asphalt = _create_pixel_mat("pixel_road_asphalt_smooth.png", 0.94, Vector2(32.0, 6.0))
 	mat_marking = _create_pixel_mat("pixel_road_marking.png", 0.7, Vector2(1.0, 1.0))
+	mat_road_line = StandardMaterial3D.new()
+	mat_road_line.albedo_color = Color(0.9, 0.9, 0.84)
+	mat_road_line.roughness = 0.9
+	mat_road_line.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat_road_sidewalk = StandardMaterial3D.new()
+	mat_road_sidewalk.albedo_color = Color(0.57, 0.59, 0.57)
+	mat_road_sidewalk.roughness = 0.92
+	mat_road_sidewalk.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	mat_crosswalk = _create_pixel_mat("pixel_crosswalk.png", 0.75, Vector2(2.0, 2.0))
-	mat_dirt_road = _create_pixel_mat("pixel_dirt_road.png", 0.92, Vector2(4.0, 4.0))
 	mat_brick_red = _create_pixel_mat("pixel_brick_red.png", 0.85, Vector2(3.0, 3.0))
 	mat_brick_cream = _create_pixel_mat("pixel_brick_cream.png", 0.85, Vector2(3.0, 3.0))
 	mat_roof_terracotta = _create_pixel_mat("pixel_roof_terracotta.png", 0.75, Vector2(3.0, 3.0))
@@ -148,78 +161,176 @@ func _build_island_terrain() -> void:
 
 	# 2. Regional Plateau Blocks (Building the 5 distinct geographical regions)
 	# Region 1 (North - Royal Palace Highland):
-	_add_solid_box("NorthPalaceHighland", Vector3(66.0, 0.04, 38.0), Vector3(0.0, 0.02, -44.0), mat_grass)
-	_add_solid_box("NorthPalaceUpperTier", Vector3(44.0, 0.04, 22.0), Vector3(0.0, 0.04, -50.0), mat_castle_stone)
+	_add_solid_box("NorthPalaceHighland", Vector3(66.0, 0.2, 38.0), Vector3(0.0, 0.1, -44.0), mat_grass)
+	_add_solid_box("NorthPalaceUpperTier", Vector3(40.0, 1.2, 16.0), Vector3(0.0, 1.0, -53.0), mat_castle_stone)
 
 	# Region 2 (West - Industrial Logistics Plateau):
-	_add_solid_box("WestLogisticsPlateau", Vector3(42.0, 0.04, 48.0), Vector3(-55.0, 0.02, 6.0), mat_soil)
-	_add_solid_box("WestSPPGConcreteApron", Vector3(36.0, 0.04, 42.0), Vector3(-55.0, 0.06, 6.0), mat_asphalt)
-
-	# Region 3 (Central - Station & Trade Valley):
-	_add_solid_box("CentralUrbanDistrict", Vector3(56.0, 0.04, 36.0), Vector3(-8.0, 0.02, -4.0), mat_asphalt)
-
+	_add_solid_box("WestLogisticsPlateau", Vector3(42.0, 0.2, 48.0), Vector3(-55.0, 0.1, 6.0), mat_soil)
 	# Region 4 (East - Modern Residential & School Plain):
-	_add_solid_box("EastHousingDistrict", Vector3(58.0, 0.04, 68.0), Vector3(45.0, 0.02, 0.0), mat_grass)
+	_add_solid_box("EastHousingDistrict", Vector3(58.0, 0.25, 68.0), Vector3(45.0, 0.12, 0.0), mat_grass)
 
 	# Region 5 (South - Outskirts, Wetlands & Sawah):
-	_add_solid_box("SouthWetlandBasin", Vector3(72.0, 0.04, 36.0), Vector3(-12.0, 0.02, 38.0), mat_soil)
+	_add_solid_box("SouthWetlandBasin", Vector3(72.0, 0.15, 36.0), Vector3(-12.0, 0.07, 38.0), mat_soil)
 
 # ------------------------------------------------------------------------------
 # 4. ROAD NETWORK & BRIDGES (CONNECTED ARTERIALS)
 # ------------------------------------------------------------------------------
 func _build_road_network() -> void:
 	# A. MAIN EAST-WEST ARTERIAL (The primary highway connecting West -> Central -> East)
-	_add_solid_box("MainRoad_EW", Vector3(138.0, 0.08, 9.0), Vector3(0.0, 0.06, 0.0), mat_asphalt)
-	_add_box("MainRoad_Markings", Vector3(136.0, 0.02, 0.22), Vector3(0.0, 0.11, 0.0), mat_marking)
+	_build_road_surface("MainRoad_EW", Vector3(148.0, 0.18, 9.0), Vector3(0.0, 0.2, 0.0))
 
-	# B. NORTH-SOUTH CENTRAL ARTERIAL (Connecting Central to North & South)
-	_add_solid_box("CentralRoad_NS", Vector3(9.0, 0.08, 70.0), Vector3(0.0, 0.06, 0.0), mat_asphalt)
-	_add_box("CentralRoad_Markings", Vector3(0.22, 0.02, 68.0), Vector3(0.0, 0.11, 0.0), mat_marking)
+	# B. WESTERN INDUSTRIAL PERIMETER ROAD (Ring road surrounding SPPG compound)
+	_build_road_surface("WestRingRoad_North", Vector3(42.0, 0.18, 7.5), Vector3(-54.0, 0.2, -24.0))
+	_build_road_surface("WestRingRoad_South", Vector3(42.0, 0.18, 7.5), Vector3(-54.0, 0.2, 28.0))
+	_build_road_surface("WestRingRoad_West", Vector3(7.5, 0.18, 62.0), Vector3(-72.0, 0.2, -1.0))
+	_build_road_surface("WestRingRoad_East", Vector3(7.5, 0.18, 62.0), Vector3(-35.0, 0.2, -1.0))
+	_build_road_surface("NorthConnector_WestToLake", Vector3(18.0, 0.18, 7.5), Vector3(-28.0, 0.2, -24.0))
 
-	# C. WESTERN INDUSTRIAL PERIMETER ROAD (Ring road surrounding SPPG compound)
-	_add_solid_box("WestRingRoad_North", Vector3(42.0, 0.08, 7.5), Vector3(-54.0, 0.06, -18.0), mat_asphalt)
-	_add_solid_box("WestRingRoad_South", Vector3(42.0, 0.08, 7.5), Vector3(-54.0, 0.06, 28.0), mat_asphalt)
-	_add_solid_box("WestRingRoad_West", Vector3(7.5, 0.08, 48.0), Vector3(-72.0, 0.06, 5.0), mat_asphalt)
-	_add_solid_box("WestRingRoad_East", Vector3(7.5, 0.08, 48.0), Vector3(-35.0, 0.06, 5.0), mat_asphalt)
+	# C. NORTHERN ROYAL PALACE LOOP (Winding route looping around Palace Lake up to the castle)
+	_build_road_surface("NorthLakeRoad_South", Vector3(48.0, 0.2, 7.0), Vector3(0.0, 0.25, -24.0))
+	_build_road_surface("NorthLakeRoad_West", Vector3(7.0, 0.25, 19.0), Vector3(-22.0, 0.35, -33.5))
+	_build_road_surface("NorthLakeRoad_East", Vector3(7.0, 0.25, 19.0), Vector3(22.0, 0.35, -33.5))
 
-	# D. NORTHERN ROYAL PALACE LOOP (Winding route looping around Palace Lake up to the castle)
-	_add_solid_box("NorthLakeRoad_South", Vector3(48.0, 0.08, 7.0), Vector3(0.0, 0.06, -24.0), mat_asphalt)
-	_add_solid_box("NorthLakeRoad_West", Vector3(7.0, 0.08, 26.0), Vector3(-22.0, 0.06, -36.0), mat_asphalt)
-	_add_solid_box("NorthLakeRoad_East", Vector3(7.0, 0.08, 26.0), Vector3(22.0, 0.06, -36.0), mat_asphalt)
-	_add_solid_box("PalaceCourtAvenue", Vector3(36.0, 0.08, 8.5), Vector3(0.0, 0.06, -44.0), mat_castle_stone)
+	# D. EASTERN RESIDENTIAL & SCHOOL GRID ROADS
+	_build_road_surface("EastGrid_NorthAvenue", Vector3(56.0, 0.18, 7.5), Vector3(46.0, 0.2, -22.0))
+	_build_road_surface("EastGrid_SouthAvenue", Vector3(56.0, 0.18, 7.5), Vector3(46.0, 0.2, 21.0))
+	_build_road_surface("EastGrid_OuterEast", Vector3(7.5, 0.18, 52.0), Vector3(70.0, 0.2, 0.0))
+	_build_road_surface("EastGrid_MidAvenue_NS", Vector3(7.5, 0.18, 52.0), Vector3(44.0, 0.2, 0.0))
+	_build_road_surface("EastGrid_WestAvenue_NS", Vector3(7.5, 0.18, 52.0), Vector3(20.0, 0.2, 0.0))
+	_build_road_surface("SouthAccess_WestToEast", Vector3(55.0, 0.18, 6.0), Vector3(-8.5, 0.2, 28.0))
+	_build_road_surface("HospitalAccess_MainRoad", Vector3(5.0, 0.18, 6.0), Vector3(10.0, 0.2, -3.0))
 
-	# E. EASTERN RESIDENTIAL & SCHOOL GRID ROADS
-	_add_solid_box("EastGrid_NorthAvenue", Vector3(56.0, 0.08, 7.5), Vector3(46.0, 0.06, -22.0), mat_asphalt)
-	_add_solid_box("EastGrid_SouthAvenue", Vector3(56.0, 0.08, 7.5), Vector3(46.0, 0.06, 21.0), mat_asphalt)
-	_add_solid_box("EastGrid_OuterEast", Vector3(7.5, 0.08, 52.0), Vector3(70.0, 0.06, 0.0), mat_asphalt)
-	_add_solid_box("EastGrid_MidAvenue_NS", Vector3(7.5, 0.08, 52.0), Vector3(44.0, 0.06, 0.0), mat_asphalt)
-	_add_solid_box("EastGrid_WestAvenue_NS", Vector3(7.5, 0.08, 52.0), Vector3(20.0, 0.06, 0.0), mat_asphalt)
+	# E. SOUTHERN SCENIC ASPHALT ROAD (Winding route through the wetlands & sawah)
+	_build_road_surface("SouthAsphaltRoad_Sec1", Vector3(24.0, 0.14, 6.0), Vector3(-42.0, 0.18, 30.0))
+	_build_road_surface("SouthAsphaltRoad_Sec2", Vector3(6.0, 0.14, 18.0), Vector3(-32.0, 0.18, 38.0))
+	_build_road_surface("SouthAsphaltRoad_Sec3", Vector3(30.0, 0.14, 6.0), Vector3(-18.0, 0.18, 48.0))
+	_build_road_surface("SouthAsphaltRoad_Sec4", Vector3(6.0, 0.14, 16.0), Vector3(-2.0, 0.18, 42.0))
+	_build_road_surface("SouthAsphaltRoad_Sec5", Vector3(26.0, 0.14, 6.0), Vector3(10.0, 0.18, 34.0))
+	_build_road_surface("SouthAsphaltRoad_Sec6", Vector3(6.0, 0.14, 16.0), Vector3(22.0, 0.18, 28.0))
 
-	# F. SOUTHERN SCENIC DIRT ROAD (Winding trail through the wetlands & sawah)
-	_add_solid_box("SouthDirtRoad_Sec1", Vector3(24.0, 0.06, 6.0), Vector3(-42.0, 0.04, 30.0), mat_dirt_road)
-	_add_solid_box("SouthDirtRoad_Sec2", Vector3(6.0, 0.06, 18.0), Vector3(-32.0, 0.04, 38.0), mat_dirt_road)
-	_add_solid_box("SouthDirtRoad_Sec3", Vector3(30.0, 0.06, 6.0), Vector3(-18.0, 0.04, 48.0), mat_dirt_road)
-	_add_solid_box("SouthDirtRoad_Sec4", Vector3(6.0, 0.06, 16.0), Vector3(-2.0, 0.04, 42.0), mat_dirt_road)
-	_add_solid_box("SouthDirtRoad_Sec5", Vector3(26.0, 0.06, 6.0), Vector3(10.0, 0.04, 34.0), mat_dirt_road)
-	_add_solid_box("SouthDirtRoad_Sec6", Vector3(6.0, 0.06, 16.0), Vector3(22.0, 0.04, 28.0), mat_dirt_road)
-
-	# G. BRIDGES (Wooden & Concrete Timber Bridges crossing water)
+	# F. BRIDGES (Wooden & Concrete Timber Bridges crossing water)
 	# 1. West-to-South Timber Bridge
-	_build_wooden_bridge("Bridge_WestToSouth", Vector3(-48.0, 0.08, 27.0), Vector3(8.0, 0.12, 12.0), 0.0)
+	_build_wooden_bridge("Bridge_WestToSouth", Vector3(-48.0, 0.25, 27.0), Vector3(8.0, 0.35, 12.0), 0.0)
 	# 2. Central Wetland Wooden Bridge
-	_build_wooden_bridge("Bridge_CentralWetland", Vector3(-12.0, 0.08, 48.0), Vector3(14.0, 0.12, 6.5), 0.0)
+	_build_wooden_bridge("Bridge_CentralWetland", Vector3(-12.0, 0.25, 48.0), Vector3(14.0, 0.35, 6.5), 0.0)
 	# 3. South-to-East Wetland Bridge
-	_build_wooden_bridge("Bridge_SouthToEast", Vector3(22.0, 0.08, 24.0), Vector3(6.5, 0.12, 12.0), 0.0)
+	_build_wooden_bridge("Bridge_SouthToEast", Vector3(22.0, 0.25, 24.0), Vector3(6.5, 0.35, 12.0), 0.0)
 
-	# H. PEDESTRIAN CROSSINGS (Zebra Crossings)
+	# G. PEDESTRIAN CROSSINGS (Zebra Crossings)
 	var zebra_locs: Array[Vector3] = [
-		Vector3(-28.0, 0.11, 0.0), Vector3(14.0, 0.11, 0.0), Vector3(30.0, 0.11, 0.0),
-		Vector3(0.0, 0.11, -16.0), Vector3(0.0, 0.11, 14.0),
-		Vector3(30.0, 0.11, -16.0), Vector3(56.0, 0.11, -16.0),
-		Vector3(30.0, 0.11, 16.0), Vector3(56.0, 0.11, 16.0)
+		Vector3(-28.0, 0.315, 0.0), Vector3(14.0, 0.315, 0.0), Vector3(30.0, 0.315, 0.0),
+		Vector3(0.0, 0.315, -16.0), Vector3(0.0, 0.315, 14.0),
+		Vector3(30.0, 0.315, -16.0), Vector3(56.0, 0.315, -16.0),
+		Vector3(30.0, 0.315, 16.0), Vector3(56.0, 0.315, 16.0)
 	]
 	for z_pos in zebra_locs:
-		_add_box("ZebraCrossing", Vector3(6.5, 0.02, 3.5), z_pos, mat_crosswalk)
+		_add_box("ZebraCrossing", Vector3(6.5, 0.04, 3.5), z_pos, mat_crosswalk)
+
+	var signal_intersections: Array[Vector3] = [
+		Vector3(-35.0, 0.0, 0.0),
+		Vector3(20.0, 0.0, 0.0),
+		Vector3(70.0, 0.0, 0.0)
+	]
+	for i in range(signal_intersections.size()):
+		_add_traffic_light("TrafficLight_%02d" % (i + 1), signal_intersections[i], fposmod(float(i) * 23.0, 180.0))
+
+func _add_traffic_light(light_name: String, intersection: Vector3, cycle_offset: float) -> void:
+	var traffic_light := TRAFFIC_LIGHT_SCRIPT.new() as Node3D
+	traffic_light.name = light_name
+	traffic_light.position = intersection + Vector3(5.2, 0.0, -5.2)
+	traffic_light.set("intersection_position", intersection)
+	traffic_light.set("cycle_offset_seconds", cycle_offset)
+	add_child(traffic_light)
+
+func _build_road_surface(
+	node_name: String,
+	size: Vector3,
+	pos: Vector3
+) -> void:
+	_add_drivable_box(node_name, size, pos, mat_asphalt)
+
+	var horizontal := size.x >= size.z
+	var road_length := size.x if horizontal else size.z
+	var road_width := size.z if horizontal else size.x
+	var surface_y := pos.y + size.y * 0.5 + 0.025
+	var edge_offset := road_width * 0.5 - 0.32
+	var edge_size := (
+		Vector3(road_length, 0.025, 0.14)
+		if horizontal
+		else Vector3(0.14, 0.025, road_length)
+	)
+	var center_size := (
+		Vector3(1.8, 0.025, 0.16)
+		if horizontal
+		else Vector3(0.16, 0.025, 1.8)
+	)
+	var step := 4.0
+	var dash_count := int(road_length / step)
+
+	for side in [-1.0, 1.0]:
+		var line_offset := (
+			Vector3(0.0, 0.0, edge_offset * side)
+			if horizontal
+			else Vector3(edge_offset * side, 0.0, 0.0)
+		)
+		var line_pos := pos + line_offset
+		_add_box(
+			node_name + "EdgeLine",
+			edge_size,
+			Vector3(line_pos.x, surface_y, line_pos.z),
+			mat_road_line
+		)
+
+	for dash_idx in range(dash_count):
+		var along := -road_length * 0.5 + step * dash_idx + step * 0.5
+		var dash_offset := (
+			Vector3(along, 0.0, 0.0)
+			if horizontal
+			else Vector3(0.0, 0.0, along)
+		)
+		var dash_pos := pos + dash_offset
+		_add_box(
+			node_name + "CenterDash",
+			center_size,
+			Vector3(dash_pos.x, surface_y, dash_pos.z),
+			mat_road_line
+		)
+
+	var sidewalk_width := 0.55
+	var sidewalk_y := pos.y + size.y * 0.5 + 0.065
+	var sidewalk_size := (
+		Vector3(road_length, 0.12, sidewalk_width)
+		if horizontal
+		else Vector3(sidewalk_width, 0.12, road_length)
+	)
+	for side in [-1.0, 1.0]:
+		var sidewalk_offset := road_width * 0.5 + sidewalk_width * 0.5
+		var sidewalk_shift := (
+			Vector3(0.0, 0.0, sidewalk_offset * side)
+			if horizontal
+			else Vector3(sidewalk_offset * side, 0.0, 0.0)
+		)
+		var sidewalk_pos := pos + sidewalk_shift
+		_add_box(
+			node_name + "Sidewalk",
+			sidewalk_size,
+			Vector3(sidewalk_pos.x, sidewalk_y, sidewalk_pos.z),
+			mat_road_sidewalk
+		)
+
+func _add_drivable_box(
+	node_name: String,
+	size: Vector3,
+	pos: Vector3,
+	mat: Material
+) -> StaticBody3D:
+	var body := _add_solid_box(node_name, size, pos, mat)
+	_register_drivable_surface(body, size)
+	return body
+
+func _register_drivable_surface(surface: Node3D, size: Vector3) -> void:
+	surface.add_to_group("drivable_surface")
+	surface.set_meta("drivable_surface_size", size)
 
 # ------------------------------------------------------------------------------
 # 5. REGION 1 – NORTHERN REGION (ROYAL PALACE OF KING ARI)
@@ -257,8 +368,8 @@ func _build_region_1_royal_palace() -> void:
 
 	# F. Royal Village Cottages around the Lake
 	var cottage_positions: Array[Vector3] = [
-		Vector3(-28.0, 0.0, -32.0), Vector3(-26.0, 0.0, -20.0),
-		Vector3(26.0, 0.0, -20.0), Vector3(28.0, 0.0, -32.0)
+		Vector3(-28.0, 0.0, -32.0), Vector3(-26.0, 0.0, -14.0),
+		Vector3(29.0, 0.0, -14.0), Vector3(28.0, 0.0, -32.0)
 	]
 	for c_pos in cottage_positions:
 		_build_cottage("RoyalCottage", c_pos)
@@ -268,33 +379,38 @@ func _build_region_1_royal_palace() -> void:
 # ------------------------------------------------------------------------------
 func _build_region_2_industrial_logistics() -> void:
 	# A. SPPG Central Kitchen Complex (Dapur Sentral MBG)
-	_add_solid_box("SPPG_CentralKitchenMain", Vector3(22.0, 6.0, 14.0), Vector3(-55.0, 3.2, -6.0), mat_brick_cream)
-	_add_solid_box("SPPG_SawtoothRoof", Vector3(23.0, 2.2, 15.0), Vector3(-55.0, 7.1, -6.0), mat_roof_dark)
+	_add_solid_box("SPPG_CentralKitchenMain", Vector3(22.0, 6.0, 8.0), Vector3(-55.0, 3.2, -11.0), mat_brick_cream)
+	_add_solid_box("SPPG_SawtoothRoof", Vector3(23.0, 2.2, 9.0), Vector3(-55.0, 7.1, -11.0), mat_roof_dark)
 
 	# Chimneys / Industrial Exhaust Vents
 	for cx in [-60.0, -55.0, -50.0]:
-		_add_cylinder("SPPG_Chimney", 0.9, 5.0, Vector3(cx, 9.5, -6.0), mat_rock, 6)
+		_add_cylinder("SPPG_Chimney", 0.9, 5.0, Vector3(cx, 9.5, -11.0), mat_rock, 6)
 
 	# B. Logistics Warehouse Hub
 	_add_solid_box("LogisticsWarehouseWest", Vector3(16.0, 5.5, 12.0), Vector3(-58.0, 2.9, 14.0), mat_castle_stone)
-	_add_solid_box("LogisticsWarehouseEast", Vector3(14.0, 5.0, 10.0), Vector3(-40.0, 2.7, 14.0), mat_brick_cream)
+	_add_solid_box("LogisticsWarehouseEast", Vector3(10.0, 5.0, 10.0), Vector3(-45.0, 2.7, 14.0), mat_brick_cream)
 
 	# C. Multi-Colored Cargo Containers (Blue, Red, Orange, Green)
 	var container_layout: Array[Dictionary] = [
-		{"pos": Vector3(-62.0, 1.4, 23.0), "mat": mat_container_blue},
-		{"pos": Vector3(-56.0, 1.4, 23.0), "mat": mat_container_red},
-		{"pos": Vector3(-50.0, 1.4, 23.0), "mat": mat_container_orange},
-		{"pos": Vector3(-44.0, 1.4, 23.0), "mat": mat_container_green},
+		{"pos": Vector3(-70.0, 1.4, 40.0), "mat": mat_container_blue},
+		{"pos": Vector3(-64.0, 1.4, 40.0), "mat": mat_container_red},
+		{"pos": Vector3(-58.0, 1.4, 40.0), "mat": mat_container_orange},
+		{"pos": Vector3(-52.0, 1.4, 40.0), "mat": mat_container_green},
 		# Stacked top tier:
-		{"pos": Vector3(-59.0, 4.0, 23.0), "mat": mat_container_red},
-		{"pos": Vector3(-47.0, 4.0, 23.0), "mat": mat_container_blue}
+		{"pos": Vector3(-67.0, 4.0, 40.0), "mat": mat_container_red},
+		{"pos": Vector3(-55.0, 4.0, 40.0), "mat": mat_container_blue}
 	]
 	for cont in container_layout:
 		_add_solid_box("CargoContainer", Vector3(5.8, 2.6, 2.5), cont["pos"], cont["mat"])
 
 	# D. Loading Dock & Sign
-	_add_solid_box("SPPG_LoadingDockApron", Vector3(18.0, 0.45, 6.0), Vector3(-52.0, 0.35, 2.0), mat_curb_stone)
-	_add_label("SPPGDistrictSign", "🏭 SPPG CENTRAL KITCHEN & LOGISTIK", Vector3(-52.0, 6.2, 2.0), Color(0.3, 0.95, 1.0))
+	_add_box(
+		"SPPG_LoadingDockApron",
+		Vector3(18.0, 0.12, 6.0),
+		Vector3(-52.0, 0.06, 2.0),
+		mat_curb_stone
+	)
+	_add_label("SPPGDistrictSign", "🏭 SPPG CENTRAL KITCHEN & LOGISTIK", Vector3(-52.0, 6.2, -5.0), Color(0.3, 0.95, 1.0))
 
 # ------------------------------------------------------------------------------
 # 7. REGION 3 – CENTRAL REGION (TENJO STATION & TRADE CENTER)
@@ -302,7 +418,7 @@ func _build_region_2_industrial_logistics() -> void:
 func _build_region_3_tenjo_station_and_market() -> void:
 	# A. Double Railway Track Line (Horizontal EW)
 	var rail_len := 110.0
-	for r_z in [-7.5, -4.5]:
+	for r_z in [-11.5, -8.5]:
 		_add_box("RailSteel1", Vector3(rail_len, 0.14, 0.16), Vector3(-10.0, 0.24, r_z - 0.4), mat_curb_stone)
 		_add_box("RailSteel2", Vector3(rail_len, 0.14, 0.16), Vector3(-10.0, 0.24, r_z + 0.4), mat_curb_stone)
 
@@ -315,7 +431,7 @@ func _build_region_3_tenjo_station_and_market() -> void:
 	sleeper_mm.instance_count = 55
 	for i in range(sleeper_mm.instance_count):
 		var x := -60.0 + float(i) * 2.1
-		sleeper_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(x, 0.16, -6.0)))
+		sleeper_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(x, 0.16, -10.0)))
 	var sleeper_inst := MultiMeshInstance3D.new()
 	sleeper_inst.name = "TenjoRailSleepers"
 	sleeper_inst.multimesh = sleeper_mm
@@ -324,12 +440,12 @@ func _build_region_3_tenjo_station_and_market() -> void:
 
 	# B. Sleek Commuter Passenger Train (Kereta Tenjo)
 	for car_idx in range(4):
-		var cx := -28.0 + float(car_idx) * 12.5
-		_add_solid_box("TrainCarriage", Vector3(11.5, 3.2, 2.8), Vector3(cx, 2.0, -4.5), mat_train)
-		_add_box("TrainRoof", Vector3(11.8, 0.4, 2.9), Vector3(cx, 3.7, -4.5), mat_roof_dark)
+		var cx := -24.0 + float(car_idx) * 11.0
+		_add_solid_box("TrainCarriage", Vector3(11.5, 3.2, 2.8), Vector3(cx, 2.0, -8.5), mat_train)
+		_add_box("TrainRoof", Vector3(11.8, 0.4, 2.9), Vector3(cx, 3.7, -8.5), mat_roof_dark)
 
 	# C. Tenjo Station Building & Canopy Platform
-	_add_solid_box("StationPlatform", Vector3(72.0, 0.45, 5.5), Vector3(-10.0, 0.35, -10.5), mat_curb_stone)
+	_add_solid_box("StationPlatform", Vector3(44.0, 0.45, 5.5), Vector3(-7.5, 0.35, -12.5), mat_curb_stone)
 	_add_solid_box("StationBuildingMain", Vector3(20.0, 5.5, 6.0), Vector3(-10.0, 3.0, -15.5), mat_station_facade)
 	_add_solid_box("StationCanopy", Vector3(56.0, 0.35, 7.0), Vector3(-10.0, 4.6, -10.5), mat_roof_blue)
 	_add_label("StationSign", "🚉 STASIUN TENJO", Vector3(-10.0, 6.2, -8.0), Color(1.0, 0.88, 0.2))
@@ -340,8 +456,9 @@ func _build_region_3_tenjo_station_and_market() -> void:
 		Color(0.88, 0.72, 0.32), Color(0.35, 0.68, 0.45),
 		Color(0.75, 0.35, 0.55), Color(0.45, 0.52, 0.62)
 	]
-	for s_idx in range(7):
-		var sx := -34.0 + float(s_idx) * 9.5
+	var shop_positions: Array[float] = [-27.0, -17.5, -8.0, -0.5, 29.0, 36.0]
+	for s_idx in range(shop_positions.size()):
+		var sx := shop_positions[s_idx]
 		var col := shop_colors[s_idx % shop_colors.size()]
 		var shop_mat := StandardMaterial3D.new()
 		shop_mat.albedo_color = col
@@ -359,33 +476,50 @@ func _build_region_3_tenjo_station_and_market() -> void:
 # 8. REGION 4 – EASTERN REGION (MODERN HOUSING & 5 SCHOOLS)
 # ------------------------------------------------------------------------------
 func _build_region_4_eastern_housing_and_schools() -> void:
-	# A. 5 DEDICATED SCHOOL CAMPUSES (GDD School Delivery Destinations)
-	var school_data: Array[Dictionary] = [
-		{"name": "SDN 01 TENJO", "pos": Vector3(30.0, 0.0, -24.0)},
-		{"name": "SDN 02 HARAPAN", "pos": Vector3(56.0, 0.0, -24.0)},
-		{"name": "SMPN 01 NUSA", "pos": Vector3(30.0, 0.0, 20.0)},
-		{"name": "SDN 03 GARUDA", "pos": Vector3(56.0, 0.0, 20.0)},
-		{"name": "MADRASAH TENJO", "pos": Vector3(44.0, 0.0, -2.0)}
-	]
-	for s in school_data:
-		_build_school_campus(s["name"], s["pos"])
+	# A. School campuses and delivery targets grow with the current level.
+	_sync_school_destinations()
 
 	# B. Modern Residential Neighborhood Houses
 	var house_positions: Array[Vector3] = [
-		Vector3(20.0, 0.0, -32.0), Vector3(32.0, 0.0, -32.0), Vector3(44.0, 0.0, -32.0), Vector3(56.0, 0.0, -32.0),
-		Vector3(20.0, 0.0, -10.0), Vector3(58.0, 0.0, -10.0),
-		Vector3(20.0, 0.0, 10.0), Vector3(58.0, 0.0, 10.0),
-		Vector3(20.0, 0.0, 32.0), Vector3(32.0, 0.0, 32.0), Vector3(44.0, 0.0, 32.0), Vector3(56.0, 0.0, 32.0)
+		Vector3(48.0, 0.0, -40.0), Vector3(70.0, 0.0, -42.0), Vector3(44.0, 0.0, -32.0),
+		Vector3(10.0, 0.0, 10.0),
+		Vector3(10.0, 0.0, 42.0), Vector3(32.0, 0.0, 32.0), Vector3(44.0, 0.0, 32.0), Vector3(56.0, 0.0, 32.0)
 	]
 	for h_idx in range(house_positions.size()):
 		var h_pos: Vector3 = house_positions[h_idx]
 		var is_blue := (h_idx % 2 == 1)
 		_build_modern_house("ModernHouse", h_pos, is_blue)
 
+	_build_tenjo_office(Vector3(58.0, 0.0, 10.0))
+	_build_road_surface("OfficeAccess_SouthAvenue", Vector3(4.5, 0.18, 11.0), Vector3(66.5, 0.2, 15.5))
+
 	# C. Community Neighborhood Park
-	_add_box("CommunityParkGrass", Vector3(18.0, 0.08, 14.0), Vector3(44.0, 0.16, 10.0), mat_grass)
-	_add_box("ParkFountainBase", Vector3(4.0, 0.4, 4.0), Vector3(44.0, 0.35, 10.0), mat_curb_stone)
-	_add_box("ParkFountainWater", Vector3(3.2, 0.42, 3.2), Vector3(44.0, 0.4, 10.0), mat_lake)
+	_add_box("CommunityParkGrass", Vector3(14.0, 0.08, 10.0), Vector3(58.0, 0.16, -12.0), mat_grass)
+	_add_box("ParkFountainBase", Vector3(4.0, 0.4, 4.0), Vector3(58.0, 0.35, -12.0), mat_curb_stone)
+	_add_box("ParkFountainWater", Vector3(3.2, 0.42, 3.2), Vector3(58.0, 0.4, -12.0), mat_lake)
+
+func _build_tenjo_office(base_pos: Vector3) -> void:
+	_add_solid_box("TenjoOfficeMain", Vector3(12.0, 6.5, 8.0), base_pos + Vector3(0.0, 3.25, 0.0), mat_brick_cream)
+	_add_solid_box("TenjoOfficeRoof", Vector3(12.8, 1.0, 8.8), base_pos + Vector3(0.0, 7.0, 0.0), mat_roof_blue)
+
+	var window_mat := StandardMaterial3D.new()
+	window_mat.albedo_color = Color(0.22, 0.58, 0.82)
+	window_mat.metallic = 0.25
+	window_mat.roughness = 0.25
+	for window_x in [-4.0, 0.0, 4.0]:
+		_add_box(
+			"TenjoOfficeWindow",
+			Vector3(2.6, 1.8, 0.12),
+			base_pos + Vector3(window_x, 3.6, 4.06),
+			window_mat
+		)
+
+	_add_label(
+		"TenjoOfficeSign",
+		"KANTOR PELAYANAN TENJO",
+		base_pos + Vector3(0.0, 5.2, 4.2),
+		Color(1.0, 0.9, 0.35)
+	)
 
 # ------------------------------------------------------------------------------
 # 9. REGION 5 – SOUTHERN REGION (OUTSKIRTS & SWAMP / SAWAH)
@@ -408,7 +542,7 @@ func _build_region_5_southern_swamp_and_sawah() -> void:
 
 	# C. Rural Village Stilt Huts (Rumah Panggung Desa)
 	_build_rural_hut("RuralHutWest", Vector3(-44.0, 0.0, 44.0))
-	_build_rural_hut("RuralHutSouth", Vector3(-20.0, 0.0, 54.0))
+	_build_rural_hut("RuralHutSouth", Vector3(-40.0, 0.0, 54.0))
 	_build_rural_hut("RuralHutEast", Vector3(6.0, 0.0, 48.0))
 
 	_add_label("SouthernSign", "🌾 PERSAWAHAN & RAWA TENJO", Vector3(-10.0, 3.5, 36.0), Color(0.75, 0.98, 0.45))
@@ -454,14 +588,44 @@ func _build_vegetation_and_props() -> void:
 # ------------------------------------------------------------------------------
 # HELPER BUILDERS: PREFABS, SHAPES & COLLIDERS
 # ------------------------------------------------------------------------------
-func _build_school_campus(school_name: String, base_pos: Vector3) -> void:
+func _build_school_campus(school_index: int, school_name: String, base_pos: Vector3) -> void:
 	var school_root := Node3D.new()
-	school_root.name = "Campus_" + school_name.replace(" ", "_")
+	school_root.name = "Campus_%02d" % school_index
 	school_root.position = base_pos
+	if school_index >= 5:
+		_add_box_child(school_root, "SchoolMainHall", Vector3(8.0, 3.2, 5.0), Vector3(0.0, 1.6, -6.0), mat_brick_red)
+		_add_box_child(school_root, "SchoolRoof", Vector3(8.6, 1.0, 5.6), Vector3(0.0, 3.7, -6.0), mat_roof_terracotta)
+		_add_box_child(school_root, "SchoolYard", Vector3(10.0, 0.12, 7.0), Vector3(0.0, 0.08, 3.0), mat_curb_stone)
+		var added_school_label := Label3D.new()
+		added_school_label.name = "SchoolLabel"
+		added_school_label.text = "🏫 " + school_name
+		added_school_label.font_size = 22
+		added_school_label.outline_size = 5
+		added_school_label.modulate = Color(1.0, 0.9, 0.3)
+		added_school_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		added_school_label.position = Vector3(0.0, 4.2, 3.5)
+		school_root.add_child(added_school_label)
+		add_child(school_root)
+		return
+
+	var hall_offset_z := -14.0 if base_pos.z < -22.0 else -10.0
+	var hall_offset_x := 0.0
 
 	# Main Academic School Building
-	_add_solid_box_child(school_root, "SchoolMainHall", Vector3(14.0, 4.8, 6.5), Vector3(0.0, 2.4, -4.0), mat_brick_red)
-	_add_solid_box_child(school_root, "SchoolRoof", Vector3(14.8, 2.0, 7.2), Vector3(0.0, 5.8, -4.0), mat_roof_terracotta)
+	_add_solid_box_child(
+		school_root,
+		"SchoolMainHall",
+		Vector3(12.0, 4.8, 6.5),
+		Vector3(hall_offset_x, 2.4, hall_offset_z),
+		mat_brick_red
+	)
+	_add_solid_box_child(
+		school_root,
+		"SchoolRoof",
+		Vector3(12.8, 2.0, 7.2),
+		Vector3(hall_offset_x, 5.8, hall_offset_z),
+		mat_roof_terracotta
+	)
 
 	# School Courtyard / Yard
 	_add_box_child(school_root, "SchoolYard", Vector3(15.0, 0.12, 10.0), Vector3(0.0, 0.08, 3.0), mat_curb_stone)
@@ -484,6 +648,43 @@ func _build_school_campus(school_name: String, base_pos: Vector3) -> void:
 
 	add_child(school_root)
 
+func _sync_school_destinations() -> void:
+	var game_manager := get_node_or_null("/root/GameManager")
+	var world_root := get_parent()
+	if not game_manager or not world_root:
+		return
+
+	for i in range(game_manager.schools_data.size()):
+		var school: Dictionary = game_manager.schools_data[i]
+		var school_position: Vector3 = school.get("pos", Vector3.ZERO)
+		var campus_name := "Campus_%02d" % i
+		var campus := get_node_or_null(campus_name) as Node3D
+		if not campus:
+			_build_school_campus(i, String(school.get("name", "")).to_upper(), school_position)
+			campus = get_node_or_null(campus_name) as Node3D
+		if campus:
+			campus.position = school_position
+			var label := campus.get_node_or_null("SchoolLabel") as Label3D
+			if label:
+				label.text = "🏫 " + String(school.get("name", "")).to_upper()
+
+		var zone_name := "School_%d" % (i + 1)
+		var zone := world_root.get_node_or_null(zone_name) as Area3D
+		if not zone:
+			zone = Area3D.new()
+			zone.name = zone_name
+			zone.set_script(DELIVERY_ZONE_SCRIPT)
+			zone.set("zone_type", 1)
+			var collision := CollisionShape3D.new()
+			var sphere := SphereShape3D.new()
+			sphere.radius = 8.5
+			collision.shape = sphere
+			zone.add_child(collision)
+			world_root.add_child(zone)
+
+		zone.position = school_position
+		zone.set("school_index", i)
+
 func _build_modern_house(h_name: String, pos: Vector3, is_blue_roof: bool) -> void:
 	_add_solid_box(h_name, Vector3(7.0, 3.6, 6.0), pos + Vector3(0.0, 1.8, 0.0), mat_brick_cream)
 	_add_solid_box(h_name + "Roof", Vector3(7.8, 1.8, 6.8), pos + Vector3(0.0, 4.5, 0.0), mat_roof_blue if is_blue_roof else mat_roof_terracotta)
@@ -505,6 +706,7 @@ func _build_wooden_bridge(b_name: String, pos: Vector3, size: Vector3, rot_y: fl
 	bridge_body.name = b_name
 	bridge_body.position = pos
 	bridge_body.rotation.y = rot_y
+	_register_drivable_surface(bridge_body, size)
 	var col := CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
 	box_shape.size = size

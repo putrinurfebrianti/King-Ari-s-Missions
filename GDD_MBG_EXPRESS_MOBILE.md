@@ -32,6 +32,8 @@ Tantangan utamanya bukan sekadar memacu kecepatan (*speedrun*), melainkan mengel
 
 Game ini dirancang dengan prinsip **100% Focused Driving Arcade**: tidak ada fase turun dari mobil yang memperlambat tempo atau menimbulkan *friction scope creep*. Seluruh interaksi berbasis kemudi responsif dengan mekanisme *drive-in pit-stop*.
 
+Saat aplikasi dibuka, video intro diputar sebelum menu pemilihan karakter dan kendaraan. Tombol **Lewati Intro** baru tersedia setelah 10 detik; jika tidak dilewati, menu pemilihan terbuka setelah video selesai.
+
 ```text
 ┌─────────────────────────────────────────────────────────────┐
 │ 1. SPPG DRIVE-IN LOADING ZONE (Pit-Stop Ransum)            │
@@ -90,6 +92,9 @@ Kota dirancang memiliki dua karakteristik jalur yang kontras:
   * Jalur pintas yang memotong bundaran dan rute memutar kota.
   * Tidak ada kemacetan mobil besar.
   * Tantangan: Jalanan paving berbatu, aspal berlubang (*potholes*), dan polisi tidur tajam. Kecepatan tinggi di sini akan mengikis Food Condition secara drastis kecuali mobil sudah di-upgrade suspensinya.
+* **Bahaya dan perkakas jalan:** Setiap ranjau dilengkapi papan **AWAS ADA RANJAU**; mobil yang melindasnya membuat misi gagal. Klik ranjau atau lubang untuk membuka petunjuk tindakan. Sekop Taktis dan Ember Aspal dibeli sebagai barang sekali pakai (1x); sekop menyingkirkan satu ranjau, sedangkan ember menuangkan dan meratakan aspal selama 3 detik untuk menambal satu lubang. Melindas lubang menurunkan kondisi mesin dan kecepatan kendaraan. Pulihkan satu tingkat kondisi mesin melalui tombol peningkatan Mesin di Bengkel dengan biaya upgrade normal; benturan berikutnya kembali menurunkan kondisi mesin. Kit Perbaikan Jalan Lengkap tidak lagi tersedia.
+* Jalan lingkar barat kini terhubung ke koridor aspal selatan dan grid timur. Jalur khusus juga membuka akses ke rumah sakit dan kantor Tenjo; minimap menampilkan ruas baru tersebut. Lampu lalu lintas di persimpangan memiliki tiga lampu yang berganti merah, kuning, lalu hijau setiap 10 detik. Hanya lampu yang aktif menyala berwarna; dua lampu lain menjadi abu-abu. Kendaraan harus berhenti pada merah dan kuning, serta boleh lewat saat hijau. Level pertama memiliki lima sekolah dengan nama unik dari kumpulan 50 nama dan urutan kunjungan acak.
+* Setelah pengiriman tepat waktu, pemain dapat menekan **Claim** untuk memperoleh bonus 30–50 koin sesuai bintang. Hadiah hanya dapat diklaim sekali; tombol **Next Level** aktif setelah hadiah diklaim. Setiap level menambah tiga sekolah, satu ranjau, dan satu lubang jalan, maksimal 50 sekolah pada level 16. Saldo koin tetap tersimpan saat berpindah level.
 
 #### 2. Mekanik Hadiah: *Near-Miss Time Bonus*
 * Ketika pemain melajukan kendaraan di atas 16 m/s dan menyalip kendaraan NPC, pembatas jalan, atau tiang dengan jarak sangat tipis (< 1.5 meter) tanpa menabrak:
@@ -108,7 +113,7 @@ Kerusakan makanan akibat guncangan jalan dapat diredam secara proporsional melal
 
 ### 4.1 Mekanik Pengemudian Arcade (Arcade Vehicle Physics)
 Menggunakan pendekatan *Kinematic Arcade Car* (`CharacterBody3D`):
-* **Akselerasi & Pengereman:** Akselerasi bertahap hingga *Top Speed*, pengereman instan (*brake*) dan mundur (*reverse*).
+* **Akselerasi & Pengereman:** Akselerasi bertahap hingga *Top Speed* dasar 13,5 m/s, dengan akselerasi 10,5 m/s²; pengereman instan (*brake*) dan mundur (*reverse*).
 * **Speed-Sensitive Steering:** Sensitivitas setir berinterpolasi secara dinamis berdasarkan kecepatan laju mobil—responsif di kecepatan rendah, stabil dan tidak tersentak saat melaju kencang.
 * **Visual Body Roll & Suspension Bump:** Bodi mobil memiliki kemiringan suspensi saat berbelok tajam (*body roll*) serta pantulan vertikal (*bump impulse*) saat melibas lubang jalan atau terjadi benturan.
 * **Partikel Visual Dinamis:** Knalpot mengepulkan asap kartun (`CPUParticles3D`) yang membesar saat akselerasi, serta partikel debu ban (`TireDust`) yang menyembur saat pengereman mendadak (*skidding*), *drifting*, atau keluar ke bahu jalan berpasir.
@@ -126,7 +131,8 @@ Klakson bukan sekadar efek audio kosmetik, melainkan **alat kendali lingkungan (
 * Konsumsi dihitung dari jarak tempuh kendaraan, bukan durasi mesin menyala.
 * Acuan dasar: **1 L per 8.000 m**. Skala permainan saat ini **200x**, sehingga konsumsi efektif sekitar **1 L per 40 m**.
 * Berdasarkan koordinat rute saat ini, perjalanan lurus berurutan dari SPPG ke lima sekolah sekitar **343,5 m**. Empat putaran (20 sekolah) sekitar **1.374 m**, atau **34,35 L** pada skala tersebut. Jarak aktual di jalan dapat lebih panjang.
-* Bahan bakar dapat dibeli di SPBU selama misi.
+* Bahan bakar dibeli di Pom Bensin Tenjo dengan harga **10 Koin/Liter**.
+* Untuk membeli bensin, driver harus turun dari mobil (`E`), mendekati pompa, lalu menekan `ENTER`. Sekali interaksi membeli bensin sebanyak yang dapat ditampung tangki dan dibayar saldo koin.
 
 ### 4.4 Sistem Kondisi Makanan (Food Condition System)
 * Nilai awal: **100%**.
@@ -156,7 +162,7 @@ Peta dirancang dengan modularitas tinggi, memadukan nuansa perkotaan Indonesia y
 2. **Zona Bundaran Air Mancur (Central Roundabout):** Titik persimpangan utama di tengah kota (0m) yang menghubungkan jalan protokol barat-timur dan utara-selatan.
 3. **Zona Komersial & Kuliner:** Warung makan tradisional, ruko UMKM, pohon kelapa, dan trotoar pejalan kaki.
 4. **Zona Layanan Publik & Pemukiman:** Kantor Polisi, Pos Pemadam Kebakaran, perumahan warga asri dengan pepohonan pinus dan cypress.
-5. **Zona Sekolah SDN 01:** Terletak di sebelah timur (+52m). Memiliki lapangan upacara, meja komite penerimaan guru, marka zebra cross penyeberangan siswa, dan gapura sekolah.
+5. **Lima Zona Sekolah:** Terletak di wilayah timur. Tiap misi memilih lima nama unik dari daftar 50 nama, lalu mengacak urutan pengantaran; lokasi fisik dan fasilitas kampus tetap.
 
 ### 5.2 Rintangan Jalan Dinamis & Player Agency
 | Rintangan | Tipe | Efek pada Permainan | Solusi Interaksi Pemain |

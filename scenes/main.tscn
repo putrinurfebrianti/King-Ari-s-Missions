@@ -1,4 +1,4 @@
-[gd_scene format=3 uid="uid://c3i5uunbarltw"]
+﻿[gd_scene format=3 uid="uid://c3i5uunbarltw"]
 
 [ext_resource type="Script" uid="uid://58gqinfj6c17" path="res://scripts/arcade_car.gd" id="1_car"]
 [ext_resource type="Script" uid="uid://b6nn5ygb2677m" path="res://scripts/camera_follow.gd" id="2_cam"]
@@ -41,6 +41,9 @@
 [ext_resource type="PackedScene" path="res://scenes/entities/npc_traffic_car.tscn" id="39_traffic"]
 [ext_resource type="Script" path="res://scripts/endless_road.gd" id="40_endless_road"]
 [ext_resource type="Script" path="res://scripts/tenjo_island_environment.gd" id="41_island_environment"]
+[ext_resource type="Script" path="res://scripts/dynamic_school_zones.gd" id="42_dyn_zones"]
+[ext_resource type="PackedScene" path="res://scenes/environment/land_mine.tscn" id="43_land_mine"]
+[ext_resource type="Script" path="res://scripts/dynamic_road_hazards.gd" id="44_dynamic_hazards"]
 
 [sub_resource type="StandardMaterial3D" id="mat_rain"]
 transparency = 1
@@ -326,6 +329,7 @@ mesh = SubResource("mesh_roundabout_ring")
 
 [node name="CentralFountain" parent="RoadNetwork" unique_id=116295904 instance=ExtResource("13_fountain")]
 visible = false
+collision_layer = 0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.66829216, -0.5543134, 0.7101543)
 
 [node name="ZebraWest" type="MeshInstance3D" parent="RoadNetwork" unique_id=2123366890]
@@ -374,13 +378,31 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22, 0.16, 48)
 [node name="Pothole2" parent="RoadNetwork" unique_id=1086158447 instance=ExtResource("11_pothole")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0.16, 34)
 
+[node name="Pothole3" parent="RoadNetwork" instance=ExtResource("11_pothole")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -52, 0.16, 12)
+
+[node name="Pothole4" parent="RoadNetwork" instance=ExtResource("11_pothole")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 52, 0.16, -12)
+
+[node name="LandMine1" parent="RoadNetwork" instance=ExtResource("43_land_mine")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 0.16, 40)
+
+[node name="LandMine2" parent="RoadNetwork" instance=ExtResource("43_land_mine")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 0.16, -40)
+
+[node name="LandMine3" parent="RoadNetwork" instance=ExtResource("43_land_mine")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 52, 0.16, 20)
+
+[node name="DynamicRoadHazards" type="Node3D" parent="RoadNetwork"]
+script = ExtResource("44_dynamic_hazards")
+
 [node name="ConstructionZone" parent="RoadNetwork" unique_id=553844008 instance=ExtResource("34_const")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18, 0.16, 12)
 
 [node name="CityBuildings" type="Node3D" parent="." unique_id=1067395580]
 
 [node name="BuildingHospital" parent="CityBuildings" unique_id=1268478556 instance=ExtResource("31_hosp")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 0, -14)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, -14)
 scale = Vector3(0.75, 0.75, 0.75)
 
 [node name="BuildingSchool" parent="CityBuildings" unique_id=974491949 instance=ExtResource("10_school_bldg")]
@@ -409,19 +431,19 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 44, -10, -2)
 scale = Vector3(0.62, 0.62, 0.62)
 
 [node name="BuildingFastFood" parent="CityBuildings" unique_id=1606358 instance=ExtResource("32_ff")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, 14)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 14)
 scale = Vector3(0.75, 0.75, 0.75)
 
 [node name="BuildingPolice" parent="CityBuildings" unique_id=1967548764 instance=ExtResource("14_police")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -32, 0, 18)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22, 0, 18)
 scale = Vector3(0.75, 0.75, 0.75)
 
 [node name="BuildingFireStation" parent="CityBuildings" unique_id=572519537 instance=ExtResource("15_fire")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -32, 0, -18)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22, 0, -10)
 scale = Vector3(0.75, 0.75, 0.75)
 
 [node name="BuildingSupermarket" parent="CityBuildings" unique_id=1518192769 instance=ExtResource("33_smkt")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 68, 0, -10)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 58, 0, -10)
 scale = Vector3(0.75, 0.75, 0.75)
 
 [node name="BuildingSPPG" parent="CityBuildings" unique_id=315755139 instance=ExtResource("9_sppg_bldg")]
@@ -454,10 +476,10 @@ visible = false
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 67, -10, 0)
 
 [node name="BuildingPlayerHouse" parent="CityBuildings" unique_id=1817589097 instance=ExtResource("37_player_house")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 44, 0, 24)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 44, 0, 40)
 
 [node name="GraveyardArea" parent="CityBuildings" unique_id=301754301 instance=ExtResource("36_grave")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 68, 0, 32)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 68, 0, 40)
 
 [node name="StudentsSDN1" parent="." unique_id=1083474075 instance=ExtResource("38_students")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 0.15, -19)
@@ -579,7 +601,7 @@ mesh = SubResource("mesh_school_zone")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 0)
 billboard = 1
 modulate = Color(1, 0.8, 0.1, 1)
-text = "🏫 1. SDN 01 TENJO"
+text = "ðŸ« 1. SDN 01 TENJO"
 font_size = 22
 outline_size = 5
 
@@ -600,7 +622,7 @@ mesh = SubResource("mesh_school_zone")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 0)
 billboard = 1
 modulate = Color(1, 0.8, 0.1, 1)
-text = "🏫 2. SDN 02 HARAPAN"
+text = "ðŸ« 2. SDN 02 HARAPAN"
 font_size = 22
 outline_size = 5
 
@@ -621,7 +643,7 @@ mesh = SubResource("mesh_school_zone")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 0)
 billboard = 1
 modulate = Color(1, 0.8, 0.1, 1)
-text = "🏫 3. SMPN 01 NUSA"
+text = "ðŸ« 3. SMPN 01 NUSA"
 font_size = 22
 outline_size = 5
 
@@ -642,7 +664,7 @@ mesh = SubResource("mesh_school_zone")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 0)
 billboard = 1
 modulate = Color(1, 0.8, 0.1, 1)
-text = "🏫 4. SDN 03 GARUDA"
+text = "ðŸ« 4. SDN 03 GARUDA"
 font_size = 22
 outline_size = 5
 
@@ -663,9 +685,12 @@ mesh = SubResource("mesh_school_zone")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 0)
 billboard = 1
 modulate = Color(1, 0.8, 0.1, 1)
-text = "🏫 5. MADRASAH TENJO"
+text = "ðŸ« 5. MADRASAH TENJO"
 font_size = 22
 outline_size = 5
+
+[node name="DynamicSchoolZones" type="Node3D" parent="."]
+script = ExtResource("42_dyn_zones")
 
 [node name="BuildingSPBU" parent="." unique_id=1051434095 instance=ExtResource("28_spbu")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 0, 10)
@@ -757,6 +782,7 @@ base_speed = 12.0
 waypoints = [Vector3(-55, 0.15, -2.5), Vector3(0, 0.15, -2.5), Vector3(55, 0.15, -2.5), Vector3(55, 0.15, 2.5), Vector3(0, 0.15, 2.5), Vector3(-55, 0.15, 2.5)]
 
 [node name="HUD" type="CanvasLayer" parent="." unique_id=1682896991]
+layer = 10
 script = ExtResource("4_hud")
 
 [node name="TopCenterCard" type="Panel" parent="HUD" unique_id=1352133806]
@@ -766,7 +792,7 @@ anchor_right = 0.5
 offset_left = -230.0
 offset_top = 16.0
 offset_right = 230.0
-offset_bottom = 100.0
+offset_bottom = 112.0
 grow_horizontal = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_glass")
 
@@ -775,14 +801,14 @@ layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
 offset_top = 6.0
-offset_bottom = 34.0
+offset_bottom = 42.0
 grow_horizontal = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
 theme_override_constants/shadow_offset_x = 2
 theme_override_constants/shadow_offset_y = 2
-theme_override_font_sizes/font_size = 22
-text = "⏱️ WAKTU: 05:00"
+theme_override_font_sizes/font_size = 28
+text = "WAKTU: 05:00"
 horizontal_alignment = 1
 
 [node name="NavGuide" type="Label" parent="HUD/TopCenterCard" unique_id=538419321]
@@ -791,8 +817,8 @@ anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = -40.0
-offset_bottom = -8.0
+offset_top = -62.0
+offset_bottom = -6.0
 grow_horizontal = 2
 grow_vertical = 0
 theme_override_colors/font_color = Color(1, 1, 0, 1)
@@ -800,7 +826,7 @@ theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
 theme_override_constants/shadow_offset_x = 1
 theme_override_constants/shadow_offset_y = 1
 theme_override_font_sizes/font_size = 18
-text = "➔ Rute: Menuju SPPG (Zona Hijau)"
+text = "âž” Rute: Menuju SPPG (Zona Hijau)"
 horizontal_alignment = 1
 
 [node name="LeftDashboard" type="Panel" parent="HUD" unique_id=73582554]
@@ -838,7 +864,7 @@ offset_right = 240.0
 offset_bottom = 54.0
 theme_override_colors/font_color = Color(0.3, 0.95, 0.5, 1)
 theme_override_font_sizes/font_size = 13
-text = "● Perwira Istana"
+text = "â— Perwira Istana"
 
 [node name="FoodLabel" type="Label" parent="HUD/LeftDashboard" unique_id=1105383115]
 layout_mode = 0
@@ -847,7 +873,7 @@ offset_top = 68.0
 offset_right = 236.0
 offset_bottom = 88.0
 theme_override_font_sizes/font_size = 14
-text = "🍱 Kondisi Ransum: 100%"
+text = "ðŸ± Kondisi Ransum: 100%"
 
 [node name="FoodBar" type="ProgressBar" parent="HUD/LeftDashboard" unique_id=629688159]
 layout_mode = 0
@@ -858,6 +884,26 @@ offset_bottom = 104.0
 theme_override_styles/background = SubResource("StyleBoxFlat_bar_bg")
 theme_override_styles/fill = SubResource("StyleBoxFlat_bar_fill")
 value = 100.0
+show_percentage = false
+
+[node name="FuelLabel" type="Label" parent="HUD/LeftDashboard"]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 114.0
+offset_right = 236.0
+offset_bottom = 132.0
+theme_override_colors/font_color = Color(0.3, 1, 1, 1)
+theme_override_font_sizes/font_size = 14
+text = "⛽ Bensin: 40.0 / 40.0 L"
+
+[node name="FuelBar" type="ProgressBar" parent="HUD/LeftDashboard"]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 134.0
+offset_right = 236.0
+offset_bottom = 144.0
+max_value = 40.0
+value = 40.0
 show_percentage = false
 
 [node name="SteerValLabel" type="Label" parent="HUD/LeftDashboard" unique_id=1658108659]
@@ -898,7 +944,7 @@ anchor_right = 0.5
 offset_left = -260.0
 offset_top = 96.0
 offset_right = 260.0
-offset_bottom = 136.0
+offset_bottom = 156.0
 grow_horizontal = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_toast")
 
@@ -911,19 +957,20 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_colors/font_color = Color(0.9, 1, 0.9, 1)
 theme_override_font_sizes/font_size = 15
-text = "🚚 Ransum MBG Dimuat! Kawal makanan sampai tujuan!"
+text = "ðŸšš Ransum MBG Dimuat! Kawal makanan sampai tujuan!"
 horizontal_alignment = 1
 vertical_alignment = 1
+autowrap_mode = 3
 
 [node name="Minimap" type="Control" parent="HUD" unique_id=208726728 node_paths=PackedStringArray("player")]
 layout_mode = 3
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -340.0
+offset_left = -240.0
 offset_top = 16.0
 offset_right = -20.0
-offset_bottom = 256.0
+offset_bottom = 176.0
 grow_horizontal = 0
 script = ExtResource("12_minimap")
 player = NodePath("../../PlayerCar")
@@ -943,7 +990,7 @@ grow_vertical = 0
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 16
 theme_override_styles/normal = SubResource("StyleBoxFlat_hint")
-text = "WASD: Gerak | Space: Rem | E: Naik/Turun | Enter: Pickup/Antar | C/V: Kamera | H: Klakson | M: Peta | F: Perbaiki | R: Restart"
+text = "W/S: Maju/Mundur | A/D: Belok | Space: Rem | E: Mobil/Jalan | Enter: Pickup/Antar | M: Peta | C/V: Kamera | R: Ulang"
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -954,10 +1001,10 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -260.0
-offset_top = -170.0
-offset_right = 260.0
-offset_bottom = 170.0
+offset_left = -300.0
+offset_top = -190.0
+offset_right = 300.0
+offset_bottom = 190.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_modal")
@@ -971,7 +1018,7 @@ offset_bottom = 50.0
 grow_horizontal = 2
 theme_override_colors/font_color = Color(1, 0.9, 0.3, 1)
 theme_override_font_sizes/font_size = 26
-text = "🎉 PENGIRIMAN SUKSES!"
+text = "ðŸŽ‰ PENGIRIMAN SUKSES!"
 horizontal_alignment = 1
 
 [node name="StarsLabel" type="Label" parent="HUD/MissionModal" unique_id=2131869058]
@@ -983,7 +1030,7 @@ offset_bottom = 86.0
 grow_horizontal = 2
 theme_override_colors/font_color = Color(1, 0.85, 0.1, 1)
 theme_override_font_sizes/font_size = 32
-text = "★★★"
+text = "â˜…â˜…â˜…"
 horizontal_alignment = 1
 
 [node name="DetailLabel" type="Label" parent="HUD/MissionModal" unique_id=742243731]
@@ -999,15 +1046,16 @@ theme_override_colors/font_color = Color(0.9, 0.95, 1, 1)
 theme_override_font_sizes/font_size = 16
 text = "Skor: 1250 | Hadiah: +450 Koin Kerajaan"
 horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="QuoteBox" type="Panel" parent="HUD/MissionModal" unique_id=922602054]
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
 offset_left = 24.0
-offset_top = 130.0
+offset_top = 134.0
 offset_right = -24.0
-offset_bottom = 220.0
+offset_bottom = 224.0
 grow_horizontal = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_glass")
 
@@ -1024,23 +1072,24 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_colors/font_color = Color(0.85, 0.95, 0.9, 1)
 theme_override_font_sizes/font_size = 14
-text = "👩‍🏫 Ibu Sri (SDN 01): 'Alhamdulillah! Makanannya tepat waktu & sangat higienis!'"
+text = "ðŸ‘©â€ðŸ« Ibu Sri (SDN 01): 'Alhamdulillah! Makanannya tepat waktu & sangat higienis!'"
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3
 
-[node name="ButtonContainer" type="HBoxContainer" parent="HUD/MissionModal" unique_id=1785696517]
+[node name="ButtonContainer" type="GridContainer" parent="HUD/MissionModal" unique_id=1785696517]
 layout_mode = 1
 anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 24.0
-offset_top = -68.0
+offset_top = -112.0
 offset_right = -24.0
 offset_bottom = -20.0
 grow_horizontal = 2
 grow_vertical = 0
+columns = 2
 theme_override_constants/separation = 16
 
 [node name="RestartButton" type="Button" parent="HUD/MissionModal/ButtonContainer" unique_id=1765115536]
@@ -1048,11 +1097,25 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 16
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
-text = "🔄 Kirim Lagi (R)"
+text = "ðŸ”„ Kirim Lagi (R)"
 
 [node name="MenuButton" type="Button" parent="HUD/MissionModal/ButtonContainer" unique_id=1955388949]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 16
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
-text = "🏠 Menu Utama"
+text = "ðŸ  Menu Utama"
+
+[node name="ClaimButton" type="Button" parent="HUD/MissionModal/ButtonContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
+text = "ðŸª™ Claim"
+
+[node name="NextLevelButton" type="Button" parent="HUD/MissionModal/ButtonContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
+text = "Next Level â–¶"

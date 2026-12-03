@@ -127,6 +127,7 @@ func _on_next_pressed() -> void:
 	if typing_tween and typing_tween.is_running():
 		# Jika teks masih mengetik, percepat langsung tampil penuh
 		typing_tween.kill()
+		AudioManager.stop_typewriter_sound()
 		dialogue_label.visible_ratio = 1.0
 		return
 		
@@ -168,9 +169,12 @@ func _display_current_step() -> void:
 	# Typewriter Animation
 	if typing_tween:
 		typing_tween.kill()
+	AudioManager.stop_typewriter_sound()
 	typing_tween = create_tween()
 	var duration = clamp(d["text"].length() * 0.025, 0.8, 2.5)
 	typing_tween.tween_property(dialogue_label, "visible_ratio", 1.0, duration)
+	AudioManager.play_typewriter_sound()
+	typing_tween.tween_callback(AudioManager.stop_typewriter_sound)
 	
 	if current_step == dialogues.size() - 1:
 		next_button.text = "Tancap Gas! 🚀"
@@ -178,5 +182,6 @@ func _display_current_step() -> void:
 		next_button.text = "Lanjut ▶"
 
 func _start_gameplay() -> void:
-	GameManager.reset_game()
+	AudioManager.stop_typewriter_sound()
+	GameManager.start_new_campaign()
 	get_tree().change_scene_to_file("res://scenes/main.tscn")

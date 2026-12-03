@@ -11,15 +11,15 @@ var player_car: Node3D
 var player_ped: Node3D
 var prompt_label: Label3D
 var mesh_indicator: MeshInstance3D
-var is_player_nearby: bool = false
 var pulse_time: float = 0.0
 
 func _ready() -> void:
 	add_to_group("delivery_zone")
 	collision_layer = 1
 	collision_mask = PLAYER_CAR_COLLISION_LAYER | PLAYER_PEDESTRIAN_COLLISION_LAYER
-	body_entered.connect(_on_body_entered)
-	body_exited.connect(_on_body_exited)
+	var gm = get_node_or_null("/root/GameManager")
+	if gm and zone_type == ZoneType.SCHOOL:
+		gm.school_route_changed.connect(_update_school_label)
 	_update_school_label()
 
 func _update_school_label() -> void:
@@ -57,6 +57,9 @@ func _format_sign_name(school_name: String) -> String:
 	return "\n".join(lines)
 
 func _create_school_sign() -> void:
+	if get_node_or_null("SchoolSignBoard"):
+		return
+
 	var board_material := StandardMaterial3D.new()
 	board_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	board_material.albedo_color = Color(0.18, 0.29, 0.22, 1.0)
@@ -113,14 +116,6 @@ func _physics_process(delta: float) -> void:
 		_find_players()
 		return
 
-	# Cek posisi pemain terdekat (mobil atau pejalan kaki)
-	var active_pos: Vector3 = player_car.global_position
-	if player_ped and is_instance_valid(player_ped) and player_ped.visible:
-		active_pos = player_ped.global_position
-
-	var dist: float = global_position.distance_to(active_pos)
-	var trigger_dist: float = 8.5
-
 	# Animasi visual pulse
 	if mesh_indicator:
 		var s = 1.0 + sin(pulse_time) * 0.06
@@ -128,19 +123,6 @@ func _physics_process(delta: float) -> void:
 
 	# Update visibilitas & teks label sesuai status misi
 	_update_prompt_text()
-
-	# Pengecekan pemicu berdasarkan jarak (Fallback Jaminan 100% Aktif)
-	if dist <= trigger_dist:
-		if not is_player_nearby:
-			is_player_nearby = true
-			if zone_type == ZoneType.SPBU:
-				var gm = get_node_or_null("/root/GameManager")
-				if gm:
-					gm.set_refueling(true)
-	else:
-		if is_player_nearby:
-			is_player_nearby = false
-			_exit_zone_action()
 
 func _update_prompt_text() -> void:
 	if not prompt_label:
@@ -161,7 +143,7 @@ func _update_prompt_text() -> void:
 	elif zone_type == ZoneType.SCHOOL:
 		var is_active: bool = (
 			gm.current_state == gm.State.DELIVERING
-			and gm.current_school_idx == school_index
+			and gm.get_active_school_index() == school_index
 		)
 		var is_delivered: bool = false
 		if school_index < gm.schools_data.size():
@@ -182,8 +164,22 @@ func _update_prompt_text() -> void:
 
 	elif zone_type == ZoneType.SPBU:
 		prompt_label.visible = true
-		prompt_label.text = "⛽ SPBU TENJO\n[PENGISIAN BENSIN]"
-		prompt_label.modulate = Color(0.3, 0.85, 1.0)
+		var active_pedestrian: bool = (
+			player_ped != null
+			and is_instance_valid(player_ped)
+			and player_ped.get("is_active") == true
+			and global_position.distance_to(player_ped.global_position) <= 8.5
+		)
+		if active_pedestrian:
+			if gm.current_fuel >= gm.max_fuel:
+				prompt_label.text = "⛽ SPBU TENJO\n[TANGKI PENUH]"
+			else:
+				prompt_label.text = "⛽ SPBU TENJO\n[ENTER: BELI 1 L - 10 KOIN]"
+		elif player_car and global_position.distance_to(player_car.global_position) <= 8.5:
+			prompt_label.text = "⛽ SPBU TENJO\n[TURUN DARI MOBIL (E)]"
+		else:
+			prompt_label.text = "⛽ SPBU TENJO\n10 KOIN / LITER"
+		prompt_label.modulate = Color(1.0, 0.9, 0.25)
 
 func can_interact(actor: Node3D) -> bool:
 	var gm = get_node_or_null("/root/GameManager")
@@ -202,7 +198,13 @@ func can_interact(actor: Node3D) -> bool:
 	if zone_type == ZoneType.SCHOOL:
 		return (
 			gm.current_state == gm.State.DELIVERING
-			and school_index == gm.current_school_idx
+			and school_index == gm.get_active_school_index()
+		)
+	if zone_type == ZoneType.SPBU:
+		return (
+			actor.is_in_group("pedestrian")
+			and actor.get("is_active") == true
+			and global_position.distance_to(actor.global_position) <= 8.5
 		)
 	return false
 
@@ -216,25 +218,22 @@ func interact(actor: Node3D) -> bool:
 
 	if zone_type == ZoneType.SPPG:
 		gm.start_delivery()
+	elif zone_type == ZoneType.SPBU:
+		var liters_bought: float = gm.purchase_fuel()
+		var hud := get_tree().get_first_node_in_group("hud")
+		if liters_bought > 0.0:
+			if hud and hud.has_method("show_toast"):
+				hud.show_toast(
+					"⛽ Membeli %.1f L bensin seharga %d koin." % [
+						liters_bought,
+						roundi(liters_bought * gm.fuel_price_per_liter)
+					]
+				)
+		elif hud and hud.has_method("show_toast"):
+			if gm.current_fuel >= gm.max_fuel:
+				hud.show_toast("⛽ Tangki bensin sudah penuh.")
+			else:
+				hud.show_toast("🪙 Koin tidak cukup. Harga bensin %d koin/liter." % gm.fuel_price_per_liter)
 	else:
 		gm.deliver_to_school(school_index)
 	return true
-
-func _exit_zone_action() -> void:
-	var gm = get_node_or_null("/root/GameManager")
-	if gm and zone_type == ZoneType.SPBU:
-		gm.set_refueling(false)
-
-func _on_body_entered(body: Node3D) -> void:
-	if zone_type == ZoneType.SPBU and (
-		body.is_in_group("player") or body.is_in_group("pedestrian")
-	):
-		var gm = get_node_or_null("/root/GameManager")
-		if gm:
-			gm.set_refueling(true)
-
-func _on_body_exited(body: Node3D) -> void:
-	if zone_type == ZoneType.SPBU and (
-		body.is_in_group("player") or body.is_in_group("pedestrian")
-	):
-		_exit_zone_action()

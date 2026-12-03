@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b621bra4emqbi"
-path="res://.godot/imported/presiden_ari_portrait.png-ba7f5e801f7a45c17279264d4ffa4fe2.ctex"
+uid="uid://blmsrikc11vg3"
+path="res://.godot/imported/pixel_road_asphalt_smooth.png-5058f3be0ba7733a331c08de37d53313.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/textures/characters/presiden_ari_portrait.png"
-dest_files=["res://.godot/imported/presiden_ari_portrait.png-ba7f5e801f7a45c17279264d4ffa4fe2.ctex"]
+source_file="res://assets/textures/environment/pixel_road_asphalt_smooth.png"
+dest_files=["res://.godot/imported/pixel_road_asphalt_smooth.png-5058f3be0ba7733a331c08de37d53313.ctex"]
 
 [params]
 
